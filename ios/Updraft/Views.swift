@@ -5,11 +5,15 @@ struct RootView: View {
     @AppStorage("consented") private var consented = false
     @StateObject private var link = MacLink()
     @State private var demo: MacLink?
+    @State private var waitingLink: URL?
 
     var body: some View {
         Group {
             if !consented {
-                IntroView { consented = true }
+                IntroView {
+                    consented = true
+                    if let url = waitingLink { waitingLink = nil; link.pair(link: url) }
+                }
             } else if let demo {
                 SessionView(link: demo) { self.demo = nil }
             } else if link.isPaired {
@@ -20,6 +24,11 @@ struct RootView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: debugLaunch)
+        // The QR code in the Mac's Connect iPhone window opens this link.
+        .onOpenURL { url in
+            demo = nil
+            if consented { link.pair(link: url) } else { waitingLink = url }
+        }
     }
 
     // Lets the simulator be driven from the command line while developing.
@@ -31,6 +40,7 @@ struct RootView: View {
         if let host = d.string(forKey: "UPDRAFT_PAIR_HOST"), let code = d.string(forKey: "UPDRAFT_PAIR_CODE"), !link.isPaired {
             link.pair(host: host, port: UInt16(d.integer(forKey: "UPDRAFT_PAIR_PORT")), code: code)
         }
+        if let s = d.string(forKey: "UPDRAFT_OPEN_URL"), let url = URL(string: s) { link.pair(link: url) }
         if let t = d.string(forKey: "UPDRAFT_SUBMIT") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { link.submit(t) }
         }

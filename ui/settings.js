@@ -330,7 +330,7 @@ function renderPhone(p) {
     ul.appendChild(li);
   }
 }
-$('pairPhone').onclick = async () => renderPhone(await api.invoke('phone:pair'));
+$('pairPhone').onclick = () => api.send('phone:open');
 $('cancelPair').onclick = async () => renderPhone(await api.invoke('phone:cancelPair'));
 $('phoneToggle').onclick = async () => {
   const p = await api.invoke('phone:state');

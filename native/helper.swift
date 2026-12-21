@@ -12,6 +12,7 @@ import ApplicationServices
 import AVFoundation
 import CoreBluetooth
 import CoreGraphics
+import CoreImage
 import Foundation
 import Network
 import Speech
@@ -460,6 +461,17 @@ func handle(_ a: [String: Any]) throws -> [String: Any] {
     var ok = false
     DispatchQueue.main.sync { ok = app.activate(options: [.activateIgnoringOtherApps]) }
     return ["ok": ok]
+  case "qr":
+    // A QR code as a PNG, for the Connect iPhone window.
+    guard let text = a["text"] as? String, let data = text.data(using: .utf8),
+          let filter = CIFilter(name: "CIQRCodeGenerator") else { throw HelperError.bad("qr needs text") }
+    filter.setValue(data, forKey: "inputMessage")
+    filter.setValue("M", forKey: "inputCorrectionLevel")
+    guard let img = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)),
+          let cg = CIContext().createCGImage(img, from: img.extent) else { throw HelperError.bad("qr failed") }
+    let rep = NSBitmapImageRep(cgImage: cg)
+    guard let png = rep.representation(using: .png, properties: [:]) else { throw HelperError.bad("qr failed") }
+    return ["png": png.base64EncodedString()]
   case "ble_start":
     guard let port = a["port"] as? Int else { throw HelperError.bad("ble_start needs port") }
     let name = (a["name"] as? String) ?? "Updraft"

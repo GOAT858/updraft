@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Connect iPhone</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { background: #15131c; color: #f4f1ea; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; -webkit-user-select: none; }
+    header { height: 52px; -webkit-app-region: drag; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: rgba(244,241,234,0.8); }
+    main { padding: 4px 24px 24px; }
+    .status { display: flex; gap: 8px; justify-content: center; margin-bottom: 18px; flex-wrap: wrap; }
+    .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.07); color: rgba(244,241,234,0.75); }
+    .chip.ok::before, .chip.no::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+    .chip.ok::before { background: #7ee2a8; }
+    .chip.no::before { background: #ff8a7e; }
+    .pair { text-align: center; }
+    .qr { width: 220px; height: 220px; margin: 0 auto 14px; padding: 14px; background: #fff; border-radius: 16px; }
+    .qr img { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+    h1 { font-size: 20px; margin: 0 0 6px; font-weight: 650; }
+    .muted { color: rgba(244,241,234,0.6); }
+    .small { font-size: 12.5px; }
+    .code { font: 600 30px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.14em; margin: 12px 0 4px; }
+    .done { font-size: 15px; color: #7ee2a8; margin: 10px 0 0; }
+    button { font: inherit; font-size: 13px; border-radius: 10px; padding: 7px 14px; cursor: pointer; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: inherit; }
+    button.primary { background: #f4f1ea; color: #16141c; border: 0; font-weight: 600; }
+    .row { display: flex; gap: 8px; justify-content: center; margin-top: 14px; }
+    .phones { margin-top: 22px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; }
+    .phones h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(244,241,234,0.5); margin: 0 0 8px; font-weight: 600; }
+    .phone { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+    .phone .name { flex: 1; min-width: 0; }
+    .phone .name div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.25); flex: none; }
+    .dot.on { background: #7ee2a8; }
+    .off { text-align: center; padding: 30px 0; }
+  </style>
+</head>
+<body>
+  <header>Connect iPhone</header>
+  <main>
+    <div class="status" id="status"></div>
+    <div id="off" class="off" hidden>
+      <h1>Phone connection is off</h1>
+      <p class="muted">Turn it on to control this Mac from the Updraft app on your iPhone.</p>
+      <div class="row"><button class="primary" id="turnOn">Turn on</button></div>
+    </div>
+    <div id="pairing" class="pair" hidden>
+      <div class="qr"><img id="qr" alt="QR code for pairing" /></div>
+      <h1>Scan with your iPhone’s camera</h1>
+      <p class="muted small">It opens Updraft and connects. Or open Updraft, pick <b id="macName">this Mac</b>, and enter:</p>
+      <div class="code" id="code">--- ---</div>
+      <p class="muted small" id="hint"></p>
+      <div class="row"><button id="cancel">Cancel</button></div>
+    </div>
+    <div id="idle" class="pair" hidden>
+      <p class="done" id="doneMsg" hidden></p>
+      <div class="row"><button class="primary" id="pair">Pair a phone</button></div>
+    </div>
+    <div class="phones" id="phonesBox" hidden>
+      <h2>Your phones</h2>
+      <div id="phones"></div>
+    </div>
+    <div class="row" id="offRow" hidden><button id="turnOff">Turn off phone connection</button></div>
+  </main>
+  <script src="connect.js"></script>
+</body>
+</html>

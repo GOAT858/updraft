@@ -35,7 +35,7 @@ const PANEL_GAP = 14; // the bar sits this far above the bottom of the screen
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let store, helper, listener, auth, executor, agent, tray, bridge, ccAgent, codexAgent, ocAgent, workspace, phone, screenExec, wsExec;
-let panel = null, overlay = null, capture = null, settingsWin = null;
+let panel = null, overlay = null, capture = null, settingsWin = null, connectWin = null;
 let lastExternal = null;     // the app the person was using, to hand focus back to
 let registeredHotkey = null;
 let lastEscAt = 0;
@@ -170,6 +170,27 @@ function openSettings(tab) {
   settingsWin.loadFile(ui('settings.html'), { query: tab ? { tab } : {} });
   settingsWin.once('ready-to-show', () => { if (SMOKE) return; settingsWin.show(); app.focus({ steal: true }); });
   settingsWin.on('closed', () => { settingsWin = null; });
+}
+
+// The Connect iPhone window: a QR code and pairing code, and your phones.
+function openConnect() {
+  if (connectWin && !connectWin.isDestroyed()) {
+    connectWin.show();
+    connectWin.focus();
+    app.focus({ steal: true });
+    return;
+  }
+  connectWin = new BrowserWindow({
+    width: 420, height: 640, resizable: false, maximizable: false, fullscreenable: false, show: false,
+    title: 'Connect iPhone', titleBarStyle: 'hiddenInset', backgroundColor: '#15131c',
+    webPreferences: prefs(),
+  });
+  connectWin.loadFile(ui('connect.html'));
+  connectWin.once('ready-to-show', () => { if (SMOKE) return; connectWin.show(); app.focus({ steal: true }); });
+  connectWin.on('closed', () => {
+    connectWin = null;
+    phone?.closePairing(); // a code is only good while this window is open
+  });
 }
 
 // ---------- panel focus ----------
@@ -441,6 +462,8 @@ function wireIpc() {
   // Settings → Phone.
   ipcMain.handle('phone:state', () => phoneState());
   ipcMain.handle('phone:pair', async () => {
+    // The self-test shows the pairing screen without opening the network or Bluetooth.
+    if (SMOKE) { phone.openPairing(); return { ...phoneState(), enabled: true, running: true }; }
     store.update({ phoneEnabled: true });
     await startPhone();
     phone.openPairing();
@@ -453,6 +476,10 @@ function wireIpc() {
     return phoneState();
   });
   ipcMain.handle('phone:remove', (_e, id) => { phone.removeDevice(id); return phoneState(); });
+  ipcMain.on('phone:open', () => openConnect());
+  ipcMain.handle('phone:qr', async (_e, text) => {
+    try { return `data:image/png;base64,${(await helper.call('qr', { text: String(text).slice(0, 500) })).png}`; } catch { return null; }
+  });
   ipcMain.handle('ws:clear', async () => { await workspace.clearData(); return true; });
 
   ipcMain.handle('settings:get', async () => ({
@@ -626,6 +653,7 @@ function createTray() {
   tray.setToolTip('Updraft');
   const menu = () => Menu.buildFromTemplate([
     { label: `Open Updraft${registeredHotkey ? `  (${registeredHotkey.replace('Control', '⌃').replace('Alt', '⌥').replace('+', '')})` : ''}`, click: () => showPanel() },
+    { label: phoneMenuLabel(), click: () => openConnect() },
     { label: 'Show Workspace', click: () => workspace.show({ focus: true }).catch(() => {}) },
     { label: 'New session', click: () => agent.newSession() },
     { type: 'separator' },
@@ -635,6 +663,11 @@ function createTray() {
   ]);
   tray.on('click', () => tray.popUpContextMenu(menu()));
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
+}
+
+function phoneMenuLabel() {
+  const on = phone?.listDevices().find((d) => d.online);
+  return on ? `iPhone connected (${on.via === 'bluetooth' ? 'Bluetooth' : 'Wi-Fi'})…` : 'Connect iPhone…';
 }
 
 // ---------- start ----------
@@ -782,12 +815,17 @@ async function smokeTest() {
   syncCapture();
   openSettings('setup');
   await waitLoad(settingsWin);
+  openConnect();
+  await waitLoad(connectWin);
   if (process.env.UPDRAFT_SMOKE_SHOTS) {
+    await new Promise((r) => setTimeout(r, 1500));
+    writeFileSync(path.join(app.getPath('userData'), 'connect-smoke.png'), (await connectWin.webContents.capturePage(undefined, { stayHidden: true })).toPNG());
     await panel.webContents.executeJavaScript(`document.getElementById('line').hidden = false; document.getElementById('line').textContent = 'Clicking the search box'; document.getElementById('stop').hidden = false;`);
     await new Promise((r) => setTimeout(r, 300));
     writeFileSync(path.join(app.getPath('userData'), 'panel-smoke.png'), (await panel.webContents.capturePage(undefined, { stayHidden: true })).toPNG());
   }
   const result = {
+    connect: await connectWin.webContents.executeJavaScript('!!document.getElementById("qr")'),
     panel: await panel.webContents.executeJavaScript('!!document.getElementById("input")'),
     overlay: await overlay.webContents.executeJavaScript('!!document.getElementById("layer")'),
     settings: await settingsWin.webContents.executeJavaScript('!!document.querySelector("[data-tab]")'),
@@ -849,10 +887,13 @@ function macName() {
   catch { return os.hostname(); }
 }
 
-let bluetooth = { state: 'off', connections: 0 };
+let bluetooth = { state: 'starting', connections: 0 };
 
 function phoneState() {
-  return { enabled: !!store.get('phoneEnabled'), running: phone.running, pairing: phone.pairingInfo(), devices: phone.listDevices(), bluetooth };
+  return {
+    enabled: !!store.get('phoneEnabled'), running: phone.running, pairing: phone.pairingInfo(),
+    link: phone.pairingLink(), devices: phone.listDevices(), bluetooth,
+  };
 }
 
 // Bluetooth rides on the phone server: the helper advertises it and relays each
@@ -893,9 +934,14 @@ function setupPhone() {
   phone.on('stop', () => agent.stop());
   phone.on('new', () => agent.newSession());
   phone.on('confirm', ({ id, ok }) => answerConfirm(id, ok));
-  const tell = () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('phone:changed', phoneState()); };
+  const tell = () => {
+    for (const w of [settingsWin, connectWin]) if (w && !w.isDestroyed()) w.webContents.send('phone:changed', phoneState());
+  };
   phone.on('devices', tell);
-  phone.on('paired', tell);
+  phone.on('paired', (d) => {
+    if (connectWin && !connectWin.isDestroyed()) connectWin.webContents.send('phone:paired', d);
+    tell();
+  });
   agent.on('status', (s) => phone.setStatus(s));
   for (const ev of ['progress', 'reply', 'error', 'user', 'steer', 'done', 'remembered']) {
     agent.on(ev, (payload) => phone.broadcast({ type: ev, ...payload }));

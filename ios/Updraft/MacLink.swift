@@ -132,8 +132,38 @@ final class MacLink: ObservableObject {
         use(wifi(.hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 47470), last: nil))
     }
 
+    /// A pairing link from the QR code in the Mac's Connect iPhone window:
+    /// updraft://pair?code=123456&name=…&host=…&port=…
+    /// Tries Wi-Fi to that address, then Bluetooth to a Mac with that name.
+    @discardableResult
+    func pair(link url: URL) -> Bool {
+        guard url.scheme == "updraft", url.host == "pair",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        let q = Dictionary(items.compactMap { i in i.value.map { (i.name, $0) } }, uniquingKeysWith: { a, _ in a })
+        guard let code = q["code"], code.count == 6, code.allSatisfy(\.isNumber) else { return false }
+        let name = q["name"]?.replacingOccurrences(of: "+", with: " ")
+        startPairing(code)
+        if let host = q["host"], let port = q["port"].flatMap(UInt16.init) {
+            pendingSave = SavedMac(name: name ?? host, host: host, port: port)
+            let t = wifi(.hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 47470), last: nil)
+            use(t) { [weak self] _ in
+                guard let self, let name else { return self?.offline("Can't reach your Mac on this Wi-Fi.") ?? () }
+                self.use(self.bluetooth(id: nil, name: name))
+            }
+        } else if let name {
+            pendingSave = SavedMac(name: name)
+            use(bluetooth(id: nil, name: name))
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private var savedBeforePairing: SavedMac?
+
     private func startPairing(_ code: String) {
         disconnect()
+        if saved != nil { savedBeforePairing = saved }
         saved = nil
         pairError = nil
         pendingPairCode = code
@@ -197,9 +227,9 @@ final class MacLink: ObservableObject {
             guard let self, gen == self.generation else { return }
             reachedMac = true
             if let code = self.pendingPairCode {
-                self.send(["type": "pair", "code": code, "device": UIDevice.current.name])
+                self.send(["type": "pair", "code": code, "device": UIDevice.current.name, "via": t.kind.rawValue])
             } else if let token = Keychain.read("token") {
-                self.send(["type": "hello", "token": token])
+                self.send(["type": "hello", "token": token, "via": t.kind.rawValue])
             }
         }
         t.onText = { [weak self] data in
@@ -215,7 +245,7 @@ final class MacLink: ObservableObject {
         t.onFail = { [weak self] why in
             guard let self, gen == self.generation else { return }
             self.transport = nil
-            if !reachedMac, let otherwise, self.pendingPairCode == nil { otherwise(why) }
+            if !reachedMac, let otherwise { otherwise(why) }
             else { self.offline(why) }
         }
         t.start()
@@ -245,6 +275,9 @@ final class MacLink: ObservableObject {
             pendingPairCode = nil
             pairError = why
             state = .idle
+            // A failed pairing doesn't lose the Mac you had before.
+            if let prev = savedBeforePairing, Keychain.read("token") != nil { saved = prev }
+            savedBeforePairing = nil
             return
         }
         state = .offline(triedWiFi ? "Can't reach your Mac on this Wi-Fi or over Bluetooth. \(why)" : why)
@@ -277,6 +310,7 @@ final class MacLink: ObservableObject {
             if let token = m["token"] as? String {
                 Keychain.save("token", token)
                 pendingPairCode = nil
+                savedBeforePairing = nil
                 if var mac = pendingSave {
                     if let n = m["mac"] as? String { mac.name = n }
                     remember(mac)
@@ -286,6 +320,8 @@ final class MacLink: ObservableObject {
             pairError = text
             pendingPairCode = nil
             disconnect()
+            if let prev = savedBeforePairing, Keychain.read("token") != nil { saved = prev }
+            savedBeforePairing = nil
         case "unpaired":
             unpaired()
         case "welcome":

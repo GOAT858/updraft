@@ -62,9 +62,20 @@ export class PhoneServer extends EventEmitter {
   get running() { return !!this.server; }
 
   listDevices() {
-    return this.devices.map(({ id, name, pairedAt, lastSeen }) => ({
-      id, name, pairedAt, lastSeen, online: [...this.clients].some((c) => c.deviceId === id),
-    }));
+    return this.devices.map(({ id, name, pairedAt, lastSeen }) => {
+      const live = [...this.clients].find((c) => c.deviceId === id);
+      return { id, name, pairedAt, lastSeen, online: !!live, via: live?.via || null };
+    });
+  }
+
+  // What the iPhone needs to pair from a QR code: this Mac's address and name,
+  // and the current code. Scanned with the Camera, it opens the Updraft app.
+  pairingLink() {
+    const p = this.pairingInfo();
+    if (!p.code) return null;
+    const q = [['code', p.code], ['name', this.macName]];
+    if (p.addresses[0]) q.push(['host', p.addresses[0]], ['port', String(this.port)]);
+    return `updraft://pair?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
   }
 
   removeDevice(id) {
@@ -110,17 +121,20 @@ export class PhoneServer extends EventEmitter {
     return this.port;
   }
 
+  // dns-sd runs under a tiny shell that stops it when Updraft goes away, even
+  // after a crash: the shell's stdin closes, `read` returns, and it kills dns-sd.
   _advertise() {
     try {
-      this.dnssd = spawn('/usr/bin/dns-sd', ['-R', `Updraft on ${this.macName}`, '_updraft._tcp', 'local', String(this.port), 'v=1'], { stdio: 'ignore' });
+      this.dnssd = spawn('/bin/sh', ['-c', '/usr/bin/dns-sd -R "$1" _updraft._tcp local "$2" v=1 >/dev/null 2>&1 & p=$!; read _; kill $p', 'sh', `Updraft on ${this.macName}`, String(this.port)], { stdio: ['pipe', 'ignore', 'ignore'] });
       this.dnssd.on('error', () => { this.dnssd = null; });
+      this.dnssd.stdin.on('error', () => {});
     } catch {}
   }
 
   stop() {
     for (const c of this.clients) c.close(1001, 'stopped');
     this.clients.clear();
-    try { this.dnssd?.kill(); } catch {}
+    try { this.dnssd?.stdin.end(); } catch {}
     this.dnssd = null;
     this.server?.close();
     this.server = null;
@@ -142,8 +156,9 @@ export class PhoneServer extends EventEmitter {
     });
   }
 
-  _authed(conn, device) {
+  _authed(conn, device, via) {
     conn.authed = true;
+    conn.via = via === 'bluetooth' ? 'bluetooth' : 'wifi';
     conn.deviceId = device.id;
     device.lastSeen = new Date().toISOString();
     this._save();
@@ -160,7 +175,7 @@ export class PhoneServer extends EventEmitter {
         const h = sha256(m.token || '');
         const device = this.devices.find((d) => d.tokenHash.length === h.length && crypto.timingSafeEqual(Buffer.from(d.tokenHash), Buffer.from(h)));
         if (!device) { conn.send({ type: 'unpaired' }); conn.close(4001, 'unpaired'); return; }
-        return this._authed(conn, device);
+        return this._authed(conn, device, m.via);
       }
       if (m.type === 'pair') {
         const p = this.pairing;
@@ -182,7 +197,7 @@ export class PhoneServer extends EventEmitter {
         this._save();
         conn.send({ type: 'paired', token, mac: this.macName });
         this.emit('paired', { name: device.name });
-        return this._authed(conn, device);
+        return this._authed(conn, device, m.via);
       }
       return;
     }

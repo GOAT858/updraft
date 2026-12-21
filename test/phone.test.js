@@ -139,3 +139,19 @@ test('frames are encoded with the right length headers', () => {
   assert.equal(encodeFrame(2, Buffer.alloc(300)).length, 304);
   assert.equal(encodeFrame(2, Buffer.alloc(70000)).length, 70010);
 });
+
+test('the QR link carries the code, name and address, and phones report their link', async () => {
+  server.openPairing('135790');
+  const link = new URL(server.pairingLink());
+  assert.equal(link.protocol, 'updraft:');
+  assert.equal(link.searchParams.get('code'), '135790');
+  assert.equal(link.searchParams.get('name'), 'Test Mac');
+  assert.ok(!server.pairingLink().includes('+'), 'spaces are %20, which iOS decodes');
+  const a = phone();
+  await a.send({ type: 'pair', code: '135790', device: 'Test iPhone', via: 'bluetooth' });
+  await a.next('welcome');
+  assert.equal(server.listDevices().find((d) => d.online).via, 'bluetooth');
+  server.closePairing();
+  assert.equal(server.pairingLink(), null);
+  a.ws.close();
+});

@@ -8,7 +8,8 @@ Updraft is an original macOS app with its own name, look and code. It runs on **
 
 `ios/` is a native SwiftUI app, **Updraft for iPhone**. Say or type what you want, watch your Mac's screen live, approve risky steps and stop Claude, all from your phone.
 
-- **Pairing:** on the Mac, Settings → Phone → Pair a phone shows a 6-digit code, valid for 5 minutes. The iPhone finds the Mac on your Wi-Fi (Bonjour, `_updraft._tcp`) and pairs once. The Mac keeps only a hash of the phone's token, and you can remove a phone anytime.
+- **Connect iPhone window** (menu bar icon → Connect iPhone…): a QR code to scan with the iPhone's camera, which opens Updraft and pairs. It also shows the 6-digit code, Wi-Fi and Bluetooth status, and your phones with how each is connected.
+- **Pairing:** a code is valid for 5 minutes, for one phone, and only while that window is open. The iPhone finds the Mac on your Wi-Fi (Bonjour, `_updraft._tcp`) and pairs once. The Mac keeps only a hash of the phone's token, and you can remove a phone anytime.
 - **Wi-Fi or Bluetooth:** the phone tries Wi-Fi first and falls back to Bluetooth when the Mac isn't on the same network. On Bluetooth, the Mac's helper advertises an LE service and opens an encrypted L2CAP channel (iOS asks to pair the first time). It relays that channel to the same phone server, so one pairing works for both.
 - **One connection:** a WebSocket (`src/ws.js`, `src/phone.js`) carries your requests, Claude's progress, approvals and live JPEG frames: about 6 a second on Wi-Fi, 3 small ones on Bluetooth. Password fields are blacked out in the frames too. Requests from web pages are refused.
 - **Voice:** Apple speech recognition, on the iPhone when it can.
@@ -172,7 +173,7 @@ ui/                  bar, overlay, live capture, settings
 npm test
 ```
 
-There are 52 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
+There are 53 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
 
 - batch order and `toolset_name` echoing, and halting after a failure
 - steering, confirmation denials and teach mode
