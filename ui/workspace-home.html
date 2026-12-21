@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+  <title>Start page</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body { display: grid; place-items: center; background: radial-gradient(ellipse at 30% 20%, #2a2236, #15131c 70%);
+      color: #f4f1ea; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+    main { max-width: 560px; padding: 32px; }
+    .mark { width: 44px; height: 44px; border-radius: 50%; margin-bottom: 18px;
+      background: conic-gradient(from 200deg, #ffb547, #ff6f61, #6ec6ff, #ffb547); box-shadow: 0 0 40px rgba(255,111,97,0.35); }
+    h1 { font-size: 26px; margin: 0 0 10px; font-weight: 650; letter-spacing: -0.01em; }
+    p { color: #cfc8dc; margin: 0 0 14px; }
+    ol { color: #cfc8dc; padding-left: 20px; margin: 0 0 14px; }
+    li { margin-bottom: 6px; }
+    b { color: #f4f1ea; }
+    kbd { font: 600 13px -apple-system, sans-serif; background: rgba(255,255,255,0.1); border-radius: 5px; padding: 1px 6px; }
+    .small { font-size: 13px; color: #9c95ad; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark"></div>
+    <h1>Claude’s Workspace</h1>
+    <p>Claude does its work here, in its own browser window. Your pointer, keyboard, clipboard and apps stay yours, so keep working while it goes.</p>
+    <ol>
+      <li><b>Sign in once.</b> Type a site in the bar above (for example <b>mail.google.com</b>) and sign in yourself. The Workspace remembers it, apart from your other browsers.</li>
+      <li><b>Ask.</b> Press <kbd>⌃Space</kbd> and tell Claude what to do.</li>
+      <li><b>Watch, or don’t.</b> Close or minimize this window and Claude keeps going. Stop it with <b>Stop</b> above or Esc twice.</li>
+    </ol>
+    <p class="small">Claude still asks before it sends, buys, deletes or publishes anything. Password fields are hidden from it. Downloads are off.</p>
+  </main>
+</body>
+</html>

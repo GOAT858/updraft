@@ -1,0 +1,25 @@
+{
+  "name": "updraft",
+  "version": "0.1.0",
+  "description": "Talk or type, and Claude drives your Mac in real time. A Skydive-style computer-use app powered by Claude.",
+  "type": "module",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "build:helper": "bash scripts/build-helper.sh",
+    "start": "npm run build:helper && electron .",
+    "app": "npm run build:helper && bash scripts/make-app.sh && open dist/Updraft.app",
+    "build:app": "npm run build:helper && bash scripts/make-app.sh",
+    "test": "node --test test/*.test.js",
+    "mcp:config": "node mcp/server.mjs --print-config",
+    "install-app": "bash scripts/install-app.sh"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  },
+  "productName": "Updraft"
+}

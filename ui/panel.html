@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Updraft</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div id="shell">
+    <div id="confirm" hidden>
+      <div class="c-action"></div>
+      <div class="c-buttons">
+        <button id="deny">Don’t allow</button>
+        <button id="allowAll" hidden>Allow for this task</button>
+        <button id="allow" class="primary">Allow</button>
+      </div>
+    </div>
+    <div id="line" hidden></div>
+    <div id="bar">
+      <input id="input" type="text" autocomplete="off" spellcheck="false" placeholder="Ask Claude…" />
+      <button id="mic" class="icon" title="Talk">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+      </button>
+      <button id="stop" class="icon" title="Stop (Esc twice)" hidden>
+        <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+      </button>
+      <button id="close" class="icon" title="Hide (Esc)">
+        <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
+      </button>
+    </div>
+  </div>
+  <script src="panel.js"></script>
+</body>
+</html>

@@ -1,0 +1,294 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Updraft</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <aside>
+    <div class="brand"><span class="mark"></span>Updraft</div>
+    <nav>
+      <button data-tab="setup" class="active">Sign in &amp; setup</button>
+      <button data-tab="phone">Phone</button>
+      <button data-tab="behavior">Behavior</button>
+      <button data-tab="instructions">Instructions &amp; memory</button>
+      <button data-tab="usage">Usage</button>
+    </nav>
+    <div class="aside-foot">Powered by Claude</div>
+  </aside>
+
+  <main>
+    <!-- Setup -->
+    <section id="tab-setup" class="tab active">
+      <h1>Sign in &amp; setup</h1>
+      <p class="lead">Press <kbd id="hk">⌃Space</kbd>, say or type what you want, and Claude does it on your Mac while you watch.</p>
+
+      <div class="card" id="targetCard">
+        <div class="row">
+          <div class="step done">✓</div>
+          <div class="grow">
+            <h2>Where Claude works</h2>
+            <p class="muted small">On your screen, Claude takes control of your real mouse and keyboard and can use any app. In its own window, it never touches your pointer, keyboard, clipboard or apps, but it can only use the web.</p>
+          </div>
+        </div>
+        <div class="seg" data-key="target" style="margin-top:12px">
+          <button data-v="screen">Your screen</button><button data-v="workspace">Its own window (Workspace)</button>
+        </div>
+        <div id="wsBox">
+          <p class="muted small">The Workspace is a browser window with its own sign-ins. Web only: sign in to the sites you want Claude to use, once, in that window. No macOS permissions needed.</p>
+          <div class="inline">
+            <button id="openWs" class="primary">Open Workspace</button>
+            <button id="clearWs" class="ghost">Sign out of all Workspace sites</button>
+            <span class="muted small" id="wsState"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="engineCard">
+        <div class="row">
+          <div class="step" id="step-engine">1</div>
+          <div class="grow">
+            <h2>AI provider</h2>
+            <p class="muted small">Each one signs in with its own official app, so there's no API key to paste into Updraft.</p>
+          </div>
+        </div>
+        <div class="seg engine" data-key="engine" style="margin-top:12px">
+          <button data-v="subscription">Claude</button><button data-v="codex">ChatGPT</button><button data-v="opencode">OpenCode</button><button data-v="api">Claude API</button>
+        </div>
+        <div id="codexBox" hidden>
+          <p class="muted" id="codexText">Checking Codex…</p>
+          <p class="muted small">Runs on your ChatGPT plan through OpenAI's Codex app. Updraft turns off Codex's own computer, browser and plugins, but Codex can't switch off its read-only shell, so ChatGPT could still read files on this Mac.</p>
+        </div>
+        <div id="ocBox" hidden>
+          <p class="muted" id="ocText">Checking OpenCode…</p>
+          <label class="small muted" style="display:block;margin-top:10px">Model
+            <select id="ocModel" style="margin-top:4px"><option value="">OpenCode’s default</option></select>
+          </label>
+          <p class="muted small">OpenRouter and Google Gemini models come from the providers you added to OpenCode. Updraft gives OpenCode only its screen tools: no shell, no files. Usage is billed by those providers, and OpenCode keeps its usual session history.</p>
+        </div>
+        <p class="muted small" id="geminiText"></p>
+        <div id="subBox">
+          <p class="muted" id="ccText">Checking Claude Code…</p>
+          <div class="inline" id="ccActions"></div>
+          <label class="small muted" style="display:block;margin-top:10px">Model
+            <select id="ccModel" style="margin-top:4px">
+              <option value="default">Claude Code’s default for your plan</option>
+              <option value="opus">Opus</option>
+              <option value="sonnet">Sonnet</option>
+              <option value="haiku">Haiku (fastest)</option>
+            </select>
+          </label>
+          <p class="muted small">Runs on your plan’s usage limits. Screen work uses a lot of them, because each step sends a screenshot.</p>
+        </div>
+      </div>
+
+      <div class="card" id="account">
+        <div class="row">
+          <div class="step" id="step-account">·</div>
+          <div class="grow">
+            <h2>API sign-in <span class="tag">for API credits</span></h2>
+            <p class="muted" id="authText">Checking…</p>
+          </div>
+          <div class="actions" id="authActions"></div>
+        </div>
+        <div id="loginBox" hidden>
+          <p class="muted small">A browser tab opened. Approve Updraft there. If the page shows a code instead, paste it here:</p>
+          <div class="inline">
+            <input id="code" placeholder="Code from the browser" />
+            <button id="sendCode">Submit code</button>
+            <button id="cancelLogin" class="ghost">Cancel</button>
+          </div>
+          <p class="muted small">Didn’t open? <a href="#" id="loginUrl">Open the sign-in page</a></p>
+        </div>
+        <pre id="authLog" hidden></pre>
+        <details class="alt">
+          <summary>Use an API key instead</summary>
+          <p class="muted small">Stored in your macOS keychain. OAuth sign-in is recommended: nothing long-lived to leak.</p>
+          <div class="inline">
+            <input id="apiKey" type="password" placeholder="sk-ant-…" autocomplete="off" />
+            <button id="saveKey">Save key</button>
+            <button id="clearKey" class="ghost">Remove</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="step" id="step-ax">2</div>
+          <div class="grow">
+            <h2>Let Updraft click and type <span class="tag screen-only">for your screen</span></h2>
+            <p class="muted">Accessibility permission lets Claude move the pointer and press keys.</p>
+          </div>
+          <div class="actions"><span class="pill" id="axState">…</span><button data-perm="accessibility">Allow…</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="step" id="step-screen">3</div>
+          <div class="grow">
+            <h2>Let Updraft see the screen <span class="tag screen-only">for your screen</span></h2>
+            <p class="muted">Screen Recording lets Claude see what you see. Frames go to Claude only while it works, and nothing is saved.</p>
+          </div>
+          <div class="actions"><span class="pill" id="screenState">…</span><button data-perm="screen">Allow…</button></div>
+        </div>
+        <p class="muted small" id="relaunchHint" hidden>After allowing Screen Recording, macOS needs Updraft to restart. <a href="#" id="relaunch">Restart now</a></p>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="step optional" id="step-mic">4</div>
+          <div class="grow">
+            <h2>Talk instead of typing <span class="tag">optional</span></h2>
+            <p class="muted">Microphone and Speech Recognition, on your Mac. Click the mic in the bar to start.</p>
+          </div>
+          <div class="actions"><span class="pill" id="micState">…</span><button data-perm="microphone">Allow…</button></div>
+        </div>
+        <p class="muted small" id="voiceHint" hidden>Voice works in the packaged app. Run <code>npm run app</code>, or press Fn twice in the bar to use macOS dictation.</p>
+      </div>
+
+      <div class="card subtle">
+        <h2>Good to know</h2>
+        <ul class="tips">
+          <li><b>Need your computer back?</b> Switch “Where Claude works” to its own window, and Claude works in a separate browser without touching your mouse or keyboard.</li>
+          <li><b>Steer anytime.</b> Type or talk while Claude works. Your newest instruction wins.</li>
+          <li><b>Hide the bar.</b> Press Esc or click ×. Claude keeps working; ⌃Space brings the bar back.</li>
+          <li><b>Stop.</b> Press Esc twice, press the hotkey while the bar is showing, or click ■.</li>
+          <li><b>You approve the big stuff.</b> Claude stops and asks before sending, deleting, paying or publishing.</li>
+          <li><b>Keep secrets off screen.</b> Claude sees whatever is visible. It won’t type passwords for you.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Phone -->
+    <section id="tab-phone" class="tab">
+      <h1>Phone</h1>
+      <p class="lead">Talk or type to Claude from the Updraft app on your iPhone, and watch this Mac’s screen live while it works.</p>
+      <div class="card">
+        <div class="row">
+          <div class="grow">
+            <h2>Let my iPhone control this Mac</h2>
+            <p class="muted small">Only phones you pair can connect, and only on the same Wi-Fi. Approvals for sending, deleting or paying show up on your phone too.</p>
+          </div>
+          <div class="actions"><span class="pill" id="phoneState">Off</span></div>
+        </div>
+        <div class="inline" style="margin-top:12px">
+          <button id="pairPhone" class="primary">Pair a phone</button>
+          <button id="phoneToggle" class="ghost">Turn off</button>
+        </div>
+        <div id="pairBox" hidden>
+          <p class="muted">On your iPhone, open Updraft, pick <b id="pairMac">this Mac</b>, and enter:</p>
+          <div class="paircode" id="pairCode">------</div>
+          <p class="muted small" id="pairHint"></p>
+          <button id="cancelPair" class="ghost">Cancel</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Paired phones</h2>
+        <ul id="phones" class="list"></ul>
+      </div>
+    </section>
+
+    <!-- Behavior -->
+    <section id="tab-behavior" class="tab">
+      <h1>Behavior</h1>
+      <div class="card form">
+        <label>Hotkey <span class="muted small">Opens the bar; pressed again, stops Claude.</span></label>
+        <div class="inline">
+          <input id="hotkey" placeholder="Control+Space" />
+          <button id="saveHotkey">Set</button>
+          <span class="muted small" id="hotkeyState"></span>
+        </div>
+
+        <label>Model</label>
+        <select id="model">
+          <option value="claude-opus-5-5">Claude Opus 5.5 (recommended)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (faster, cheaper)</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest, simple tasks)</option>
+          <option value="claude-fable-5-2">Claude Fable 5.2 (most capable)</option>
+        </select>
+
+        <label>Model speed <span class="muted small">Fastest uses Claude fast mode: about 2.5× quicker replies at twice the price. Opus 5.5 and Fable 5.2.</span></label>
+        <div class="seg" data-key="speed">
+          <button data-v="default">Default</button><button data-v="fastest">Fastest</button>
+        </div>
+
+        <label>Thinking <span class="muted small">How long Claude thinks before acting.</span></label>
+        <div class="seg" data-key="effort">
+          <button data-v="low">Quick</button><button data-v="medium">Balanced</button><button data-v="high">Careful</button>
+        </div>
+
+        <label>Pointer speed <span class="muted small">Slow it down to follow along.</span></label>
+        <div class="seg" data-key="mouseSpeed">
+          <button data-v="deliberate">Deliberate</button><button data-v="balanced">Balanced</button><button data-v="fast">Fast</button>
+        </div>
+
+        <label>Screen detail <span class="muted small">Sharper sees small text better; faster sends smaller images.</span></label>
+        <div class="seg" data-key="vision">
+          <button data-v="fast">Faster</button><button data-v="balanced">Balanced</button><button data-v="sharp">Sharper</button>
+        </div>
+
+        <label>Mode</label>
+        <div class="seg" data-key="mode">
+          <button data-v="do">Do it for me</button><button data-v="teach">Show me how</button>
+        </div>
+
+        <label>Approvals <span class="muted small">Smart: Claude stops and asks before sending, deleting, paying or publishing. Every step: you OK each click and keystroke, with the target marked on screen.</span></label>
+        <div class="seg" data-key="approvals">
+          <button data-v="smart">Smart</button><button data-v="always">Every step</button>
+        </div>
+
+        <label>Display <span class="muted small">The screen Claude sees and works on.</span></label>
+        <select id="display"></select>
+
+        <label class="check"><input type="checkbox" id="workspaceShow" /> Show the Workspace when Claude starts a task <span class="muted small">It appears without taking your focus. Off: Claude works in the background; open it from the menu bar icon.</span></label>
+        <label class="check"><input type="checkbox" id="safetyReviewer" /> Double-check keys that send or delete <span class="muted small">A quick second model looks before Enter-style keys and asks you if they would send, delete or pay.</span></label>
+        <label class="check"><input type="checkbox" id="takeover" /> Pause when I move the mouse <span class="muted small">Off: Claude keeps going while you move the mouse. Esc twice, the hotkey or ■ still stop it.</span></label>
+        <label class="check"><input type="checkbox" id="voiceAutoSend" /> Send what I say when I pause</label>
+        <label class="check"><input type="checkbox" id="instantCommands" /> Instant commands <span class="muted small">“scroll down”, “new tab”, “press cmd+t”, “type "hi"”, “open Safari” run at once, with no model call.</span></label>
+        <label class="check"><input type="checkbox" id="maskSecrets" /> Hide passwords from Claude <span class="muted small">Password fields and password managers are blacked out before any frame leaves your Mac.</span></label>
+        <p class="muted small">Changes apply to your next session.</p>
+      </div>
+
+      <div class="card form">
+        <label class="check"><input type="checkbox" id="mcpEnabled" /> Coding agents (MCP) <span class="muted small">Let Claude Code, Cursor and other agents see your screen and hand tasks to Updraft. You still approve risky steps and can stop anything. Other apps running as you can read the access token while this is on.</span></label>
+        <div id="mcpHow" hidden>
+          <p class="muted small">Add it to Claude Code:</p>
+          <pre id="mcpCmd"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Instructions & memory -->
+    <section id="tab-instructions" class="tab">
+      <h1>Instructions &amp; memory</h1>
+      <div class="card form">
+        <label>Custom instructions <span class="muted small">Rules Claude follows in every session.</span></label>
+        <textarea id="custom" rows="6" placeholder="e.g. Use Arc, not Safari. Save exports to ~/Documents/Reports."></textarea>
+        <div class="inline right"><span class="muted small" id="customSaved"></span><button id="saveCustom">Save</button></div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="grow"><h2>Memory</h2><p class="muted">Things you asked Claude to remember.</p></div>
+          <button id="resetMemory" class="ghost">Reset memory</button>
+        </div>
+        <ul id="memory" class="list"></ul>
+      </div>
+    </section>
+
+    <!-- Usage -->
+    <section id="tab-usage" class="tab">
+      <h1>Usage</h1>
+      <div class="stats">
+        <div class="stat"><div class="n" id="uTime">0m</div><div class="muted">active this week</div></div>
+        <div class="stat"><div class="n" id="uTasks">0</div><div class="muted">tasks</div></div>
+        <div class="stat"><div class="n" id="uCost">$0.00</div><div class="muted">estimated cost</div></div>
+      </div>
+      <p class="muted small">Usage is billed to your Claude Console organization at API rates. Estimates here come from token counts and list prices.</p>
+    </section>
+  </main>
+  <script src="settings.js"></script>
+</body>
+</html>

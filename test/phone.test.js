@@ -1,0 +1,141 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { PhoneServer } from '../src/phone.js';
+import { encodeFrame } from '../src/ws.js';
+
+const dir = mkdtempSync(path.join(os.tmpdir(), 'updraft-phone-'));
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
+const server = new PhoneServer({ dir, getFrame: async () => JPEG, macName: 'Test Mac', port: 0, bonjour: false });
+await server.start();
+after(() => { server.stop(); rmSync(dir, { recursive: true, force: true }); });
+
+// A phone stand-in: collects JSON messages and binary frames.
+function phone() {
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/`);
+  ws.binaryType = 'arraybuffer';
+  const msgs = [], frames = [];
+  const waiters = [];
+  const check = () => {
+    for (const w of [...waiters]) {
+      const hit = w.binary ? frames[0] : msgs.find((m) => m.type === w.type);
+      if (hit) { waiters.splice(waiters.indexOf(w), 1); w.resolve(hit); }
+    }
+  };
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string') msgs.push(JSON.parse(e.data));
+    else frames.push(Buffer.from(e.data));
+    check();
+  };
+  const closed = new Promise((r) => { ws.onclose = (e) => r(e.code); });
+  const open = new Promise((r) => { ws.onopen = r; });
+  return {
+    ws, msgs, frames, closed,
+    send: async (m) => { await open; ws.send(JSON.stringify(m)); },
+    next: (type) => new Promise((resolve, reject) => {
+      waiters.push({ type, resolve });
+      check();
+      setTimeout(() => reject(new Error(`no ${type} message`)), 3000);
+    }),
+    frame: () => new Promise((resolve, reject) => {
+      waiters.push({ binary: true, resolve });
+      check();
+      setTimeout(() => reject(new Error('no frame')), 3000);
+    }),
+  };
+}
+
+let token;
+
+test('pairing needs the code shown on the Mac, and only while pairing is open', async () => {
+  const a = phone();
+  await a.send({ type: 'pair', code: '123456', device: 'iPhone' });
+  assert.match((await a.next('pair-failed')).text, /Pairing is closed/);
+
+  const { code } = server.openPairing();
+  const wrong = code === '000000' ? '111111' : '000000';
+  await a.send({ type: 'pair', code: wrong, device: 'iPhone' });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match(a.msgs.filter((m) => m.type === 'pair-failed').at(-1).text, /not right/);
+
+  await a.send({ type: 'pair', code, device: 'Test iPhone' });
+  const paired = await a.next('paired');
+  token = paired.token;
+  assert.equal(paired.mac, 'Test Mac');
+  assert.ok(token.length >= 40);
+  assert.equal((await a.next('welcome')).mac, 'Test Mac');
+  // The Mac keeps only a hash of the token, in a private file.
+  const saved = readFileSync(path.join(dir, 'phones.json'), 'utf8');
+  assert.ok(!saved.includes(token));
+  assert.equal(server.pairingInfo().code, null, 'a code works once');
+  a.ws.close();
+});
+
+test('too many wrong codes close pairing', async () => {
+  server.openPairing();
+  const a = phone();
+  for (let i = 0; i < 5; i++) await a.send({ type: 'pair', code: '99999' + i, device: 'x' });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(server.pairingInfo().code, null);
+  a.ws.close();
+});
+
+test('a paired phone reconnects with its token and drives the Mac', async () => {
+  const b = phone();
+  await b.send({ type: 'hello', token });
+  await b.next('welcome');
+  const got = [];
+  server.on('submit', (t) => got.push(['submit', t]));
+  server.on('stop', () => got.push(['stop']));
+  server.on('confirm', (c) => got.push(['confirm', c.id, c.ok]));
+  await b.send({ type: 'submit', text: 'open my calendar' });
+  await b.send({ type: 'stop' });
+  await b.send({ type: 'confirm', id: 7, ok: true });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(got, [['submit', 'open my calendar'], ['stop'], ['confirm', 7, true]]);
+
+  server.setStatus({ state: 'acting', text: 'Clicking' });
+  assert.equal((await b.next('status')).text, 'Clicking');
+  server.showConfirm({ id: 9, action: 'Send the email to Dana', risk: 'send' });
+  assert.equal((await b.next('confirm')).action, 'Send the email to Dana');
+
+  await b.send({ type: 'video', on: true, maxWidth: 640 });
+  assert.deepEqual(await b.frame(), JPEG);
+  await b.send({ type: 'video', on: false });
+  b.ws.close();
+});
+
+test('a wrong token is refused, and removing a phone disconnects it', async () => {
+  const c = phone();
+  await c.send({ type: 'hello', token: 'not-a-real-token' });
+  await c.next('unpaired');
+  assert.equal(await c.closed, 4001);
+
+  const d = phone();
+  await d.send({ type: 'hello', token });
+  await d.next('welcome');
+  const [dev] = server.listDevices();
+  assert.equal(dev.online, true);
+  server.removeDevice(dev.id);
+  assert.equal(await d.closed, 4001);
+
+  const e = phone();
+  await e.send({ type: 'hello', token });
+  await e.next('unpaired');
+});
+
+test('web pages are refused', async () => {
+  const status = await new Promise((resolve) => {
+    http.get({ host: '127.0.0.1', port: server.port, path: '/', headers: { Origin: 'https://evil.example' } }, (res) => resolve(res.statusCode));
+  });
+  assert.equal(status, 403);
+});
+
+test('frames are encoded with the right length headers', () => {
+  assert.equal(encodeFrame(1, Buffer.alloc(10)).length, 12);
+  assert.equal(encodeFrame(2, Buffer.alloc(300)).length, 304);
+  assert.equal(encodeFrame(2, Buffer.alloc(70000)).length, 70010);
+});
