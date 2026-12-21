@@ -61,7 +61,7 @@ async function render(p) {
     const s = document.createElement('div');
     s.className = 'muted small';
     s.textContent = d.online
-      ? `Connected over ${d.via === 'bluetooth' ? 'Bluetooth' : 'Wi-Fi'}`
+      ? `Connected ${d.via === 'bluetooth' ? 'over Bluetooth' : d.via === 'web' ? 'in Safari, over Wi-Fi' : 'over Wi-Fi'}`
       : d.lastSeen ? `Last connected ${new Date(d.lastSeen).toLocaleString()}` : 'Not connected yet';
     name.append(n, s);
     const rm = document.createElement('button');

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Updraft" />
+  <meta name="theme-color" content="#000000" />
+  <title>Updraft</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; background: #000; color: #f4f1ea; font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+    body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+    header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; }
+    header .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff6f61; }
+    header .dot.on { background: #4cd964; }
+    header .name { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    header button { background: none; border: 0; color: #ffb547; font: inherit; font-size: 14px; }
+    #screen { position: relative; background: #141414; aspect-ratio: 16 / 10; display: grid; place-items: center; overflow: hidden; }
+    #screen img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #placeholder { color: rgba(244,241,234,0.55); font-size: 14px; text-align: center; padding: 0 30px; }
+    #status { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); max-width: 90%; padding: 5px 12px; border-radius: 999px;
+      background: rgba(30,30,30,0.85); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #log { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; -webkit-user-select: text; user-select: text; }
+    .you { align-self: flex-end; color: rgba(244,241,234,0.6); text-align: right; }
+    .note { color: rgba(244,241,234,0.55); font-size: 14px; }
+    .error { color: #ff8a7e; }
+    form { display: flex; gap: 10px; padding: 10px 12px; align-items: flex-end; }
+    textarea { flex: 1; resize: none; height: 44px; max-height: 120px; border-radius: 22px; border: 0; padding: 11px 16px; background: #242424; color: inherit; font: inherit; outline: none; }
+    .round { width: 44px; height: 44px; border-radius: 50%; border: 0; flex: none; font-size: 18px; font-weight: 700; }
+    #send { background: #ffb547; color: #000; }
+    #stop { background: #ff3b30; color: #fff; }
+    #ask { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: grid; place-items: center; padding: 24px; }
+    #ask .card { background: #1f1f1f; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; }
+    #ask .title { font-size: 13px; color: rgba(244,241,234,0.6); }
+    #ask .action { font-size: 17px; margin: 6px 0 16px; }
+    #ask .buttons { display: flex; flex-direction: column; gap: 8px; }
+    #ask button { padding: 12px; border-radius: 12px; border: 0; font: inherit; background: #2c2c2c; color: inherit; }
+    #ask button.primary { background: #f4f1ea; color: #000; font-weight: 600; }
+    .hint { font-size: 12px; color: rgba(244,241,234,0.45); text-align: center; padding: 0 16px 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="dot" id="dot"></span>
+    <span class="name" id="mac">Your Mac</span>
+    <button id="newSession">New</button>
+  </header>
+  <div id="screen">
+    <div id="placeholder">Connecting to your Mac…</div>
+    <img id="frame" alt="" hidden />
+    <div id="status" hidden></div>
+  </div>
+  <div id="log"></div>
+  <div class="hint">Tip: tap the mic on your keyboard to talk.</div>
+  <form id="form">
+    <textarea id="input" placeholder="Ask Claude…" rows="1" enterkeyhint="send"></textarea>
+    <button class="round" id="send" type="submit" aria-label="Send">↑</button>
+    <button class="round" id="stop" type="button" aria-label="Stop" hidden>■</button>
+  </form>
+  <div id="ask" hidden>
+    <div class="card">
+      <div class="title">Claude wants to</div>
+      <div class="action" id="askAction"></div>
+      <div class="buttons">
+        <button class="primary" id="allow">Allow</button>
+        <button id="allowAll" hidden>Allow for this task</button>
+        <button id="deny">Don’t allow</button>
+      </div>
+    </div>
+  </div>
+  <script src="/remote.js"></script>
+</body>
+</html>

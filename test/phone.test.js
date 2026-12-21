@@ -140,18 +140,55 @@ test('frames are encoded with the right length headers', () => {
   assert.equal(encodeFrame(2, Buffer.alloc(70000)).length, 70010);
 });
 
-test('the QR link carries the code, name and address, and phones report their link', async () => {
+test('the QR code opens a page on the Mac that works in Safari or opens the app', async () => {
   server.openPairing('135790');
   const link = new URL(server.pairingLink());
-  assert.equal(link.protocol, 'updraft:');
+  assert.equal(link.protocol, 'http:');
+  assert.equal(link.pathname, '/pair');
   assert.equal(link.searchParams.get('code'), '135790');
-  assert.equal(link.searchParams.get('name'), 'Test Mac');
-  assert.ok(!server.pairingLink().includes('+'), 'spaces are %20, which iOS decodes');
-  const a = phone();
-  await a.send({ type: 'pair', code: '135790', device: 'Test iPhone', via: 'bluetooth' });
-  await a.next('welcome');
-  assert.equal(server.listDevices().find((d) => d.online).via, 'bluetooth');
+
+  const get = async (p) => { const r = await fetch(`http://127.0.0.1:${server.port}${p}`); return { status: r.status, text: await r.text(), csp: r.headers.get('content-security-policy') }; };
+  const page = await get('/pair?code=135790');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Use it in Safari/);
+  assert.ok(page.text.includes('href="/remote?code=135790"'));
+  assert.ok(page.text.includes(`updraft://pair?code=135790&amp;name=Test%20Mac&amp;host=127.0.0.1&amp;port=${server.port}`));
+  // Without a code in the link, the page shows none (it never reveals the current one).
+  const bare = await get('/pair');
+  assert.ok(!bare.text.includes('135790'));
+  assert.match(bare.text, /no pairing code/);
+
+  const remote = await get('/remote');
+  assert.equal(remote.status, 200);
+  assert.match(remote.text, /<script src="\/remote\.js">/);
+  assert.match(remote.csp, /connect-src ws:\/\/127\.0\.0\.1:/);
+  assert.match((await get('/remote.js')).text, /new WebSocket/);
+  assert.equal((await get('/secret')).status, 404);
   server.closePairing();
   assert.equal(server.pairingLink(), null);
+});
+
+test('browsers may connect only from the Mac\'s own page', async () => {
+  const tryUpgrade = (origin) => new Promise((resolve) => {
+    const req = http.request({
+      host: '127.0.0.1', port: server.port, path: '/',
+      headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...(origin ? { Origin: origin } : {}) },
+    });
+    req.on('upgrade', (_res, socket) => { socket.destroy(); resolve('accepted'); });
+    req.on('response', (res) => resolve(res.statusCode));
+    req.end();
+  });
+  assert.equal(await tryUpgrade(null), 'accepted', 'the iPhone app sends no Origin');
+  assert.equal(await tryUpgrade(`http://127.0.0.1:${server.port}`), 'accepted', 'the remote page on this Mac');
+  assert.equal(await tryUpgrade('https://evil.example'), 403);
+  assert.equal(await tryUpgrade(`http://evil.example:${server.port}`), 403, 'a different host');
+});
+
+test('phones report how they are connected', async () => {
+  server.openPairing('246801');
+  const a = phone();
+  await a.send({ type: 'pair', code: '246801', device: 'Test iPhone', via: 'bluetooth' });
+  await a.next('welcome');
+  assert.equal(server.listDevices().find((d) => d.online).via, 'bluetooth');
   a.ws.close();
 });

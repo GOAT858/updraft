@@ -667,7 +667,7 @@ function createTray() {
 
 function phoneMenuLabel() {
   const on = phone?.listDevices().find((d) => d.online);
-  return on ? `iPhone connected (${on.via === 'bluetooth' ? 'Bluetooth' : 'Wi-Fi'})…` : 'Connect iPhone…';
+  return on ? `iPhone connected (${on.via === 'bluetooth' ? 'Bluetooth' : on.via === 'web' ? 'Safari' : 'Wi-Fi'})…` : 'Connect iPhone…';
 }
 
 // ---------- start ----------

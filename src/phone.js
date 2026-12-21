@@ -6,8 +6,11 @@
 //   only a hash of it. Remove a phone in Settings and its token stops working.
 // - After that, one WebSocket carries everything: what you type or say, Stop,
 //   your answers to approvals, Claude's progress, and live JPEG frames of the screen.
-// - Requests from web pages are refused (any Origin header), so a site open in a
-//   browser on your network can't talk to it.
+// - Safari on the phone can use it too: the QR code opens /pair, a page served by
+//   this Mac, which offers the remote in Safari (/remote) or the Updraft app.
+// - Browsers may connect only from that page, on this Mac's own local address.
+//   Any other site (any other Origin) is refused, so a page open in a browser on
+//   your network can't talk to it.
 import http from 'node:http';
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -15,7 +18,22 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { upgrade } from './ws.js';
+
+const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ui');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// No Origin (the iPhone app, the Bluetooth relay), or this Mac's own page on a
+// local address. Anything else is a web page we don't serve.
+export function allowedOrigin(req) {
+  const o = req.headers.origin;
+  if (!o) return true;
+  let u;
+  try { u = new URL(o); } catch { return false; }
+  if (u.protocol !== 'http:' || u.host !== (req.headers.host || '')) return false;
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(u.hostname) || u.hostname === 'localhost' || u.hostname.endsWith('.local');
+}
 
 export const PHONE_PORT = 47470;
 const PAIR_WINDOW_MS = 5 * 60 * 1000;
@@ -68,14 +86,69 @@ export class PhoneServer extends EventEmitter {
     });
   }
 
-  // What the iPhone needs to pair from a QR code: this Mac's address and name,
-  // and the current code. Scanned with the Camera, it opens the Updraft app.
+  // What the QR code holds: a page on this Mac (/pair) that works in Safari with
+  // nothing installed. Without a network address, the Updraft app's own link.
   pairingLink() {
     const p = this.pairingInfo();
     if (!p.code) return null;
-    const q = [['code', p.code], ['name', this.macName]];
-    if (p.addresses[0]) q.push(['host', p.addresses[0]], ['port', String(this.port)]);
+    if (p.addresses[0] && this.port) return `http://${p.addresses[0]}:${this.port}/pair?code=${p.code}`;
+    return this.appLink(p.code);
+  }
+
+  // Opens the Updraft iPhone app and pairs: updraft://pair?code=…&name=…&host=…&port=…
+  appLink(code, host) {
+    const q = [['code', code], ['name', this.macName]];
+    if (host && this.port) q.push(['host', host], ['port', String(this.port)]);
     return `updraft://pair?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+  }
+
+  _http(req, res) {
+    if (!allowedOrigin(req)) { res.writeHead(403).end(); return; }
+    let url;
+    try { url = new URL(req.url, 'http://local'); } catch { res.writeHead(400).end(); return; }
+    const headers = (type) => ({ 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    const host = (req.headers.host || '').replace(/[^\w.:-]/g, '');
+    if (req.method !== 'GET') { res.writeHead(405).end(); return; }
+    if (url.pathname === '/pair') {
+      res.writeHead(200, { ...headers('text/html; charset=utf-8'), 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+      res.end(this._pairPage(url.searchParams.get('code'), host.split(':')[0]));
+      return;
+    }
+    if (url.pathname === '/remote' || url.pathname === '/remote.js') {
+      const file = url.pathname === '/remote' ? 'remote.html' : 'remote.js';
+      let body;
+      try { body = readFileSync(path.join(UI, file)); } catch { res.writeHead(404).end(); return; }
+      res.writeHead(200, {
+        ...headers(file.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8'),
+        'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src ws://${host}`,
+      });
+      res.end(body);
+      return;
+    }
+    res.writeHead(404, headers('text/plain')).end('Updraft\n');
+  }
+
+  // The page the QR code opens. It never shows a code itself, only the one in
+  // the link that was scanned.
+  _pairPage(code, host) {
+    const ok = /^\d{6}$/.test(String(code || ''));
+    const app = ok ? this.appLink(code, host) : null;
+    const button = (href, text, primary) => `<a class="btn${primary ? ' primary' : ''}" href="${esc(href)}">${esc(text)}</a>`;
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect to ${esc(this.macName)}</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#f4f1ea;font:17px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:420px;padding:28px}h1{font-size:26px;margin:0 0 8px}p{color:rgba(244,241,234,.65);margin:0 0 22px}
+.btn{display:block;text-align:center;padding:15px;border-radius:14px;margin-bottom:12px;background:#1f1f1f;color:#f4f1ea;text-decoration:none;font-weight:600}
+.btn.primary{background:#ffb547;color:#000}.small{font-size:14px;margin-top:18px}
+</style></head><body><main>
+<h1>Connect to ${esc(this.macName)}</h1>
+${ok ? `<p>Control your Mac from this iPhone and watch its screen live. Pick one:</p>
+${button(`/remote?code=${code}`, 'Use it in Safari', true)}
+${button(app, 'Open the Updraft app', false)}
+<p class="small">Safari works now, with nothing to install, while you're on this Wi-Fi. The Updraft app adds a talk button and Bluetooth. If “Open the Updraft app” does nothing, the app isn't installed yet.</p>`
+    : '<p>This link has no pairing code. On your Mac, open Updraft → Connect iPhone and scan the QR code again.</p>'}
+</main></body></html>`;
   }
 
   removeDevice(id) {
@@ -100,12 +173,9 @@ export class PhoneServer extends EventEmitter {
 
   async start() {
     if (this.server) return this.port;
-    const server = http.createServer((req, res) => {
-      if (req.headers.origin) { res.writeHead(403).end(); return; }
-      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('Updraft\n');
-    });
+    const server = http.createServer((req, res) => this._http(req, res));
     server.on('upgrade', (req, socket, head) => {
-      if (req.headers.origin) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+      if (!allowedOrigin(req)) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
       const conn = upgrade(req, socket, head);
       if (conn) this._accept(conn, req.socket.remoteAddress);
     });
@@ -158,7 +228,7 @@ export class PhoneServer extends EventEmitter {
 
   _authed(conn, device, via) {
     conn.authed = true;
-    conn.via = via === 'bluetooth' ? 'bluetooth' : 'wifi';
+    conn.via = via === 'bluetooth' || via === 'web' ? via : 'wifi';
     conn.deviceId = device.id;
     device.lastSeen = new Date().toISOString();
     this._save();
