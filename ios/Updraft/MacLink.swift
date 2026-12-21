@@ -87,6 +87,9 @@ final class MacLink: ObservableObject {
     @Published var pairError: String?
     @Published var saved: SavedMac?
     @Published var noVideo = false
+    /// The AI doing the work, as the Mac names it: "Claude", "ChatGPT", "Gemini"…
+    @Published var assistantName = "Claude"
+    @Published var assistantModel = ""
 
     let isDemo: Bool
     private var transport: Transport?
@@ -332,7 +335,10 @@ final class MacLink: ObservableObject {
                 remember(mac)
             }
             if let s = m["status"] as? [String: Any] { applyStatus(s) }
+            if let a = m["assistant"] as? [String: Any] { applyAssistant(a) }
             if wantVideo { setVideo(true) }
+        case "assistant":
+            applyAssistant(m)
         case "status":
             applyStatus(m)
         case "user":
@@ -355,6 +361,11 @@ final class MacLink: ObservableObject {
             noVideo = true
         default: break
         }
+    }
+
+    private func applyAssistant(_ a: [String: Any]) {
+        if let n = a["name"] as? String, !n.isEmpty { assistantName = n }
+        assistantModel = a["model"] as? String ?? ""
     }
 
     private func applyStatus(_ s: [String: Any]) {

@@ -48,6 +48,8 @@ export const DEFAULTS = {
   // OpenCode model as provider/model (e.g. openrouter/~anthropic/claude-sonnet-latest
   // or google/gemini-2.5-pro). Empty: OpenCode's own default.
   opencodeModel: '',
+  // Which OpenCode models worked or failed here: { id: { ok, at, error } }.
+  modelHealth: {},
   // Let paired iPhones control this Mac over the local network.
   phoneEnabled: false,
 };

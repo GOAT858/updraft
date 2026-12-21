@@ -19,7 +19,8 @@ import { addressFor } from './workspace-input.js';
 import { PhoneServer } from './phone.js';
 import { Agent } from './agent.js';
 import { ClaudeCodeAgent, claudeCodeStatus } from './claude-code.js';
-import { CodexAgent, OpenCodeAgent, codexStatus, openCodeStatus, openCodeModels, geminiStatus } from './cli-engines.js';
+import { CodexAgent, OpenCodeAgent, codexStatus, openCodeStatus, openCodeModels, cachedOpenCodeModels, geminiStatus } from './cli-engines.js';
+import { assistantInfo } from './assistant.js';
 import { EventEmitter } from 'node:events';
 import { trayIconPng } from './icon.js';
 
@@ -124,7 +125,7 @@ function createOverlay() {
   overlay.setIgnoreMouseEvents(true, { forward: true });
   overlay.setContentProtection(true); // drawings are for the person, not for Claude
   overlay.loadFile(ui('overlay.html'));
-  overlay.webContents.once('did-finish-load', () => { if (!SMOKE) overlay.showInactive(); });
+  overlay.webContents.once('did-finish-load', () => { if (!SMOKE) overlay.showInactive(); announceAssistant(); });
 }
 
 // The live screen feed runs only while Claude works on your screen. In the
@@ -440,6 +441,7 @@ function wireIpc() {
   ipcMain.handle('mcp:info', () => ({ ...bridge.info(), serverPath: path.join(here, '..', 'mcp', 'server.mjs') }));
   ipcMain.handle('panel:init', async () => ({
     hotkey: registeredHotkey, settings: store.publicSettings(), auth: await readiness(), permissions: permissions(),
+    assistant: assistant(),
   }));
 
   ipcMain.on('overlay:interactive', (e, on) => {
@@ -493,6 +495,7 @@ function wireIpc() {
     if ('target' in patch) { clearOverlays(); syncCapture(); }
     if (['engine', 'ccModel', 'opencodeModel', 'mode', 'customInstructions', 'target'].some((k) => k in patch)) agent.newSession();
     sendPanel('settings:changed', store.publicSettings());
+    if (['engine', 'ccModel', 'opencodeModel', 'model'].some((k) => k in patch)) announceAssistant();
     return { settings: store.publicSettings(), hotkey: registeredHotkey };
   });
   ipcMain.handle('memory:forget', (_e, i) => { store.forget(i); return store.memory; });
@@ -650,7 +653,7 @@ function createTray() {
   const img = nativeImage.createFromBuffer(trayIconPng(), { scaleFactor: 2 });
   img.setTemplateImage(true);
   tray = new Tray(img);
-  tray.setToolTip('Updraft');
+  tray.setToolTip(`Updraft · ${assistant().model}`);
   const menu = () => Menu.buildFromTemplate([
     { label: `Open Updraft${registeredHotkey ? `  (${registeredHotkey.replace('Control', '⌃').replace('Alt', '⌥').replace('+', '')})` : ''}`, click: () => showPanel() },
     { label: phoneMenuLabel(), click: () => openConnect() },
@@ -668,6 +671,21 @@ function createTray() {
 function phoneMenuLabel() {
   const on = phone?.listDevices().find((d) => d.online);
   return on ? `iPhone connected (${on.via === 'bluetooth' ? 'Bluetooth' : on.via === 'web' ? 'Safari' : 'Wi-Fi'})…` : 'Connect iPhone…';
+}
+
+// The AI doing the work, by name: "Claude", "ChatGPT", "Gemini"...
+function assistant() {
+  return assistantInfo(store.settings, cachedOpenCodeModels());
+}
+
+function announceAssistant() {
+  const a = assistant();
+  sendPanel('assistant', a);
+  for (const w of [overlay, workspace?.overlayWin]) {
+    if (w && !w.isDestroyed()) w.webContents.send('overlay', { type: 'name', name: a.name });
+  }
+  phone?.broadcast({ type: 'assistant', ...a });
+  tray?.setToolTip(`Updraft · ${a.model}`);
 }
 
 // ---------- start ----------
@@ -706,6 +724,7 @@ app.whenReady().then(async () => {
   workspace = new Workspace({
     prefs, toolbarFile: ui('workspace.html'), overlayFile: ui('overlay.html'), homeFile: ui('workspace-home.html'),
   });
+  workspace.on('overlay-ready', () => announceAssistant());
   wsExec = new WorkspaceExecutor({ driver: workspace, ui: { overlay: (m) => workspace.overlay(m) }, getSettings: () => store.settings });
   executor = new ExecutorSwitch(() => (onWorkspace() ? wsExec : screenExec));
   bridge = new Bridge({
@@ -753,6 +772,8 @@ app.whenReady().then(async () => {
   if (SMOKE) return smokeTest();
 
   createTray();
+  // OpenCode's model names arrive after a few seconds; then everything relabels.
+  if (store.get('engine') === 'opencode') openCodeModels().then(() => announceAssistant()).catch(() => {});
   registerHotkey(store.get('hotkey'));
 
   const status = await readiness();
@@ -929,7 +950,7 @@ async function phoneFrame({ maxWidth = 960, quality = 0.6 }) {
 
 function setupPhone() {
   phone = new PhoneServer({ dir: app.getPath('userData'), getFrame: phoneFrame, macName: macName() });
-  phone.welcomeExtra = () => ({ engine: store.get('engine'), target: store.get('target') });
+  phone.welcomeExtra = () => ({ engine: store.get('engine'), target: store.get('target'), assistant: assistant() });
   phone.on('submit', (text) => agent.submit(text, { source: 'phone' }));
   phone.on('stop', () => agent.stop());
   phone.on('new', () => agent.newSession());

@@ -247,7 +247,7 @@ struct SessionView: View {
             else if p == .background { link.disconnect() }
         }
         .onChange(of: dictation.text) { _, heard in if dictation.listening { text = heard } }
-        .alert("Claude wants to", isPresented: Binding(get: { link.approval != nil }, set: { if !$0 { link.answer(false) } }), presenting: link.approval) { a in
+        .alert("\(link.assistantName) wants to", isPresented: Binding(get: { link.approval != nil }, set: { if !$0 { link.answer(false) } }), presenting: link.approval) { a in
             Button("Allow") { link.answer(true) }
             if a.allowAll { Button("Allow for this task") { link.answer(true, allTask: true) } }
             Button("Don't allow", role: .cancel) { link.answer(false) }
@@ -264,7 +264,12 @@ struct SessionView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(dotColor).frame(width: 8, height: 8)
-            Text(link.saved?.name ?? "Mac").font(.headline).lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(link.saved?.name ?? "Mac").font(.headline).lineLimit(1)
+                if !link.assistantModel.isEmpty {
+                    Text(link.assistantModel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             if let via = link.via, !link.isDemo {
                 Label(via == .bluetooth ? "Bluetooth" : "Wi-Fi", systemImage: via == .bluetooth ? "dot.radiowaves.left.and.right" : "wifi")
                     .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
@@ -363,7 +368,7 @@ struct SessionView: View {
                 Text(problem).font(.footnote).foregroundStyle(.red)
             }
             HStack(spacing: 10) {
-                TextField(dictation.listening ? "Listening…" : "Ask Claude…", text: $text, axis: .vertical)
+                TextField(dictation.listening ? "Listening…" : link.working ? "Tell \(link.assistantName) something else…" : "Ask \(link.assistantName)…", text: $text, axis: .vertical)
                     .lineLimit(1...4)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 22))
@@ -387,7 +392,7 @@ struct SessionView: View {
                             .background(Color.red, in: Circle())
                             .foregroundStyle(.white)
                     }
-                    .accessibilityLabel("Stop Claude")
+                    .accessibilityLabel("Stop \(link.assistantName)")
                 } else if !text.isEmpty {
                     Button(action: send) {
                         Image(systemName: "arrow.up")

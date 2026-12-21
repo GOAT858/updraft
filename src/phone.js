@@ -133,22 +133,22 @@ export class PhoneServer extends EventEmitter {
   _pairPage(code, host) {
     const ok = /^\d{6}$/.test(String(code || ''));
     const app = ok ? this.appLink(code, host) : null;
-    const button = (href, text, primary) => `<a class="btn${primary ? ' primary' : ''}" href="${esc(href)}">${esc(text)}</a>`;
     return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect to ${esc(this.macName)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Updraft · ${esc(this.macName)}</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#f4f1ea;font:17px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
-main{max-width:420px;padding:28px}h1{font-size:26px;margin:0 0 8px}p{color:rgba(244,241,234,.65);margin:0 0 22px}
-.btn{display:block;text-align:center;padding:15px;border-radius:14px;margin-bottom:12px;background:#1f1f1f;color:#f4f1ea;text-decoration:none;font-weight:600}
-.btn.primary{background:#ffb547;color:#000}.small{font-size:14px;margin-top:18px}
-</style></head><body><main>
-<h1>Connect to ${esc(this.macName)}</h1>
-${ok ? `<p>Control your Mac from this iPhone and watch its screen live. Pick one:</p>
-${button(`/remote?code=${code}`, 'Use it in Safari', true)}
-${button(app, 'Open the Updraft app', false)}
-<p class="small">Safari works now, with nothing to install, while you're on this Wi-Fi. The Updraft app adds a talk button and Bluetooth. If “Open the Updraft app” does nothing, the app isn't installed yet.</p>`
-    : '<p>This link has no pairing code. On your Mac, open Updraft → Connect iPhone and scan the QR code again.</p>'}
-</main></body></html>`;
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;justify-content:center;background:#0b0b0d;color:#f5f3ee;
+font:17px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;padding:32px 28px calc(32px + env(safe-area-inset-bottom))}
+.label{font-size:14px;color:rgba(245,243,238,.5);margin:0 0 6px}h1{font-size:30px;line-height:1.15;margin:0 0 12px}
+p{color:rgba(245,243,238,.6);margin:0 0 30px}.start{display:block;text-align:center;padding:17px;border-radius:16px;background:#ffb547;
+color:#000;text-decoration:none;font-weight:700;font-size:18px}.alt{display:block;text-align:center;margin-top:18px;color:rgba(245,243,238,.6);font-size:15px}
+</style></head><body>
+<div class="label">Updraft</div>
+<h1>${esc(this.macName)}</h1>
+${ok ? `<p>Control this Mac from your iPhone and watch its screen live. Nothing to install.</p>
+<a class="start" href="/remote?code=${code}">Start</a>
+<a class="alt" href="${esc(app)}">I have the Updraft app: open it instead</a>`
+    : '<p>This link has no pairing code. On your Mac, click Updraft in the menu bar → Connect iPhone…, and scan the QR code again.</p>'}
+</body></html>`;
   }
 
   removeDevice(id) {

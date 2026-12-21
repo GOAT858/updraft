@@ -134,6 +134,9 @@ document.addEventListener('mousemove', (e) => {
 
 api.on('overlay', (m) => {
   switch (m.type) {
+    case 'name':
+      cursor.querySelector('.tag').textContent = m.name || 'AI';
+      break;
     case 'active':
       edge.classList.toggle('on', !!m.on);
       edge.classList.toggle('paused', m.state === 'paused' || m.state === 'waiting');

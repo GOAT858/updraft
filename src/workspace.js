@@ -106,6 +106,7 @@ export class Workspace extends EventEmitter {
     });
     ov.setIgnoreMouseEvents(true, { forward: true });
     ov.loadFile(this.overlayFile);
+    ov.webContents.once('did-finish-load', () => this.emit('overlay-ready'));
     this.overlayWin = ov;
     const place = () => { if (!ov.isDestroyed() && !win.isDestroyed()) ov.setBounds(this._pageRect()); };
     const showOverlay = () => { place(); if (!ov.isDestroyed()) ov.showInactive(); };

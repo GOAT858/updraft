@@ -25,7 +25,7 @@ Each signs in with its own official app, so there's no API key to paste into Upd
 |---|---|---|
 | **Claude** (default) | your Claude Code, signed in with your Claude plan | All Claude Code tools are off except Updraft's. |
 | **ChatGPT** | OpenAI's Codex CLI, signed in with your ChatGPT plan | Codex's computer use, browser, plugins and apps are off. It runs in a read-only sandbox, but Codex can't switch off its read-only shell, so it could read files. |
-| **OpenCode** | the OpenCode CLI, with the providers you added (OpenRouter, Google Gemini, ...) | A dedicated agent with every built-in tool denied except Updraft's. Errors such as an empty credit balance are reported instead of retried forever. |
+| **OpenCode** | the OpenCode CLI, with the providers you added (OpenRouter, Google Gemini, ...) | A dedicated agent with every built-in tool denied except Updraft's. Settings lists only models that can see screenshots and call tools, marks free ones and the ones that worked or failed here, and failures (no credit, free limit, busy provider) come back in plain words. |
 | **Gemini** | Google models in OpenCode | The Gemini CLI isn't required. |
 | **Claude API** | `ant auth login` (Console OAuth) | Uses API credits. |
 
@@ -173,7 +173,7 @@ ui/                  bar, overlay, live capture, settings
 npm test
 ```
 
-There are 55 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
+There are 58 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
 
 - batch order and `toolset_name` echoing, and halting after a failure
 - steering, confirmation denials and teach mode

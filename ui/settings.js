@@ -16,6 +16,8 @@ if (initial) showTab(initial === 'setup' ? 'setup' : initial);
 
 // ----- engine -----
 let ocModelsLoaded = false;
+let lastHealth = '';
+const ocHealthChanged = (s) => JSON.stringify(s.modelHealth || {}) !== lastHealth;
 async function renderProviders() {
   const s = state.settings;
   const st = await api.invoke('engines:status');
@@ -32,28 +34,40 @@ async function renderProviders() {
     : 'Gemini: pick a google/… model under OpenCode. The Gemini CLI isn’t installed.';
   const step = { subscription: st.claude.loggedIn && st.claude.viaSubscription, codex: c.loggedIn, opencode: o.ready };
   if (s.engine in step) $('step-engine').classList.toggle('done', !!step[s.engine]);
-  if (s.engine === 'opencode' && !ocModelsLoaded && o.installed) {
+  if (s.engine === 'opencode' && o.installed && (!ocModelsLoaded || ocHealthChanged(s))) {
     ocModelsLoaded = true;
+    lastHealth = JSON.stringify(s.modelHealth || {});
     const list = await api.invoke('opencode:models');
+    const usable = list.filter((m) => m.usable);
+    const health = s.modelHealth || {};
     const sel = $('ocModel');
-    const groups = new Map();
-    for (const m of list) {
-      const p = m.split('/')[0];
-      if (!groups.has(p)) groups.set(p, []);
-      groups.get(p).push(m);
-    }
-    for (const [p, models] of groups) {
+    sel.innerHTML = '<option value="">OpenCode’s default</option>';
+    const label = (m) => {
+      const h = health[m.id];
+      return `${m.name}${m.free ? ' · free' : ''}${h ? (h.ok ? ' · ✓ worked' : ' · ⚠ failed') : ''}`;
+    };
+    const group = (title, models) => {
+      if (!models.length) return;
       const og = document.createElement('optgroup');
-      og.label = p === 'google' ? 'Google Gemini' : p === 'openrouter' ? 'OpenRouter' : p;
+      og.label = title;
       for (const m of models) {
         const opt = document.createElement('option');
-        opt.value = m;
-        opt.textContent = m.slice(p.length + 1);
+        opt.value = m.id;
+        opt.textContent = label(m);
+        if (health[m.id] && !health[m.id].ok) opt.title = health[m.id].error || '';
         og.appendChild(opt);
       }
       sel.appendChild(og);
-    }
+    };
+    const worked = usable.filter((m) => health[m.id]?.ok);
+    group('Worked on this Mac', worked);
+    const names = { google: 'Google Gemini', openrouter: 'OpenRouter', opencode: 'OpenCode', vercel: 'Vercel AI Gateway' };
+    const providers = [...new Set(usable.map((m) => m.provider))].sort((a, b) => (a === 'google' ? -1 : b === 'google' ? 1 : a.localeCompare(b)));
+    for (const p of providers) group(names[p] || p, usable.filter((m) => m.provider === p && !health[m.id]?.ok));
+    $('ocCount').textContent = list.length ? `Showing the ${usable.length} of ${list.length} models that can see the screen and use tools.` : '';
   }
+  const h = (s.modelHealth || {})[s.opencodeModel || 'default'];
+  $('ocHealth').textContent = h && !h.ok ? `Last try failed: ${h.error}` : '';
   $('ocModel').value = s.opencodeModel || '';
 }
 $('ocModel').onchange = () => update({ opencodeModel: $('ocModel').value });

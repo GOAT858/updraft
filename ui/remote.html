@@ -2,73 +2,139 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Updraft" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#0b0b0d" />
   <title>Updraft</title>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg: #0b0b0d; --card: #17171b; --line: rgba(255,255,255,0.08); --text: #f5f3ee; --dim: rgba(245,243,238,0.55);
+      --accent: #ffb547; --good: #4cd964; --bad: #ff5a4f;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     [hidden] { display: none !important; }
-    html, body { margin: 0; height: 100%; background: #000; color: #f4f1ea; font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
-    body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-    header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; }
-    header .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff6f61; }
-    header .dot.on { background: #4cd964; }
-    header .name { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    header button { background: none; border: 0; color: #ffb547; font: inherit; font-size: 14px; }
-    #screen { position: relative; background: #141414; aspect-ratio: 16 / 10; display: grid; place-items: center; overflow: hidden; }
-    #screen img { width: 100%; height: 100%; object-fit: contain; display: block; }
-    #placeholder { color: rgba(244,241,234,0.55); font-size: 14px; text-align: center; padding: 0 30px; }
-    #status { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); max-width: 90%; padding: 5px 12px; border-radius: 999px;
-      background: rgba(30,30,30,0.85); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #log { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; -webkit-user-select: text; user-select: text; }
-    .you { align-self: flex-end; color: rgba(244,241,234,0.6); text-align: right; }
-    .note { color: rgba(244,241,234,0.55); font-size: 14px; }
-    .error { color: #ff8a7e; }
-    form { display: flex; gap: 10px; padding: 10px 12px; align-items: flex-end; }
-    textarea { flex: 1; resize: none; height: 44px; max-height: 120px; border-radius: 22px; border: 0; padding: 11px 16px; background: #242424; color: inherit; font: inherit; outline: none; }
-    .round { width: 44px; height: 44px; border-radius: 50%; border: 0; flex: none; font-size: 18px; font-weight: 700; }
-    #send { background: #ffb547; color: #000; }
-    #stop { background: #ff3b30; color: #fff; }
-    #ask { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: grid; place-items: center; padding: 24px; }
-    #ask .card { background: #1f1f1f; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; }
-    #ask .title { font-size: 13px; color: rgba(244,241,234,0.6); }
-    #ask .action { font-size: 17px; margin: 6px 0 16px; }
-    #ask .buttons { display: flex; flex-direction: column; gap: 8px; }
-    #ask button { padding: 12px; border-radius: 12px; border: 0; font: inherit; background: #2c2c2c; color: inherit; }
-    #ask button.primary { background: #f4f1ea; color: #000; font-weight: 600; }
-    .hint { font-size: 12px; color: rgba(244,241,234,0.45); text-align: center; padding: 0 16px 6px; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+    body { font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; display: flex; flex-direction: column;
+      padding: env(safe-area-inset-top) 0 0; overflow: hidden; }
+    button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+
+    /* Top: which Mac, and whether it's connected. */
+    .top { display: flex; align-items: center; gap: 10px; padding: 10px 16px 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; transition: background 0.3s; }
+    .dot.on { background: var(--good); }
+    .who { flex: 1; min-width: 0; }
+    .who .mac { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .who .ai { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .icon-btn { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--card); }
+    .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .banner { margin: 0 16px 8px; padding: 9px 12px; border-radius: 12px; background: rgba(255,181,71,0.12); color: #ffd59a; font-size: 14px; }
+
+    /* The live screen. */
+    .screen { position: relative; margin: 0 16px; border-radius: 16px; overflow: hidden; background: #000; border: 1px solid var(--line);
+      aspect-ratio: 16 / 10; flex: none; display: grid; place-items: center; }
+    .screen img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .screen .wait { color: var(--dim); font-size: 14px; text-align: center; padding: 0 24px; }
+    .screen .pill { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px; background: rgba(15,15,18,0.85); font-size: 13.5px; backdrop-filter: blur(10px); }
+    .screen .pill span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .screen .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: 0.3; } }
+    .screen.full { position: fixed; inset: 0; margin: 0; border-radius: 0; border: 0; aspect-ratio: auto; z-index: 20; }
+    .screen .close { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px; }
+
+    /* The conversation. */
+    .chat { flex: 1; overflow-y: auto; padding: 16px 16px 8px; display: flex; flex-direction: column; gap: 12px; -webkit-user-select: text; user-select: text; }
+    .empty { margin: auto 0; text-align: center; padding: 10px 0 20px; }
+    .empty h1 { font-size: 24px; margin: 0 0 6px; font-weight: 700; }
+    .empty p { margin: 0 0 18px; color: var(--dim); font-size: 15px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    .chip { padding: 10px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 15px; }
+    .msg { max-width: 85%; padding: 10px 14px; border-radius: 18px; }
+    .msg.you { align-self: flex-end; background: #2b2b31; border-bottom-right-radius: 6px; }
+    .msg.ai { align-self: flex-start; background: var(--card); border-bottom-left-radius: 6px; }
+    .msg.ai .from { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+    .note { align-self: flex-start; font-size: 13.5px; color: var(--dim); padding: 0 4px; }
+    .problem { align-self: stretch; background: rgba(255,90,79,0.12); border: 1px solid rgba(255,90,79,0.3); color: #ffb0aa; padding: 10px 14px; border-radius: 14px; font-size: 15px; }
+
+    /* The bottom: Stop while working, then the box to type in. */
+    .bottom { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
+    .stop { display: block; width: 100%; margin-bottom: 8px; padding: 13px; border-radius: 14px; background: var(--bad); color: #fff; font-weight: 700; }
+    .compose { display: flex; align-items: flex-end; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 5px 5px 5px 16px; }
+    .compose textarea { flex: 1; resize: none; border: 0; outline: none; background: transparent; color: inherit; font: inherit; padding: 9px 0; max-height: 120px; height: 40px; }
+    .compose textarea::placeholder { color: var(--dim); }
+    .send { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #000; display: grid; place-items: center; flex: none; transition: opacity 0.2s; }
+    .send:disabled { opacity: 0.3; }
+    .send svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .hint { text-align: center; font-size: 12px; color: var(--dim); margin-top: 6px; }
+
+    /* Asking before something big. */
+    .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 30; display: flex; align-items: flex-end; }
+    .sheet { width: 100%; background: #1c1c21; border-radius: 22px 22px 0 0; padding: 22px 18px calc(18px + env(safe-area-inset-bottom)); animation: up 0.25s ease-out; }
+    @keyframes up { from { transform: translateY(40px); opacity: 0; } }
+    .sheet .q { font-size: 14px; color: var(--dim); }
+    .sheet .what { font-size: 20px; font-weight: 600; margin: 6px 0 20px; }
+    .sheet .yes { display: block; width: 100%; padding: 15px; border-radius: 14px; background: var(--text); color: #000; font-weight: 700; margin-bottom: 10px; }
+    .sheet .no { display: block; width: 100%; padding: 15px; border-radius: 14px; background: #2b2b31; font-weight: 600; }
+    .sheet .all { display: block; width: 100%; padding: 12px; color: var(--dim); font-size: 15px; }
+
+    /* Not paired yet. */
+    .setup { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 30px 28px; }
+    .setup h1 { font-size: 28px; margin: 0 0 10px; }
+    .setup p { color: var(--dim); margin: 0 0 22px; }
+    .steps { display: flex; flex-direction: column; gap: 14px; }
+    .step { display: flex; gap: 14px; align-items: flex-start; }
+    .step b { width: 28px; height: 28px; border-radius: 50%; background: var(--card); display: grid; place-items: center; flex: none; font-size: 14px; }
   </style>
 </head>
 <body>
-  <header>
-    <span class="dot" id="dot"></span>
-    <span class="name" id="mac">Your Mac</span>
-    <button id="newSession">New</button>
-  </header>
-  <div id="screen">
-    <div id="placeholder">Connecting to your Mac…</div>
-    <img id="frame" alt="" hidden />
-    <div id="status" hidden></div>
-  </div>
-  <div id="log"></div>
-  <div class="hint">Tip: tap the mic on your keyboard to talk.</div>
-  <form id="form">
-    <textarea id="input" placeholder="Ask Claude…" rows="1" enterkeyhint="send"></textarea>
-    <button class="round" id="send" type="submit" aria-label="Send">↑</button>
-    <button class="round" id="stop" type="button" aria-label="Stop" hidden>■</button>
-  </form>
-  <div id="ask" hidden>
-    <div class="card">
-      <div class="title">Claude wants to</div>
-      <div class="action" id="askAction"></div>
-      <div class="buttons">
-        <button class="primary" id="allow">Allow</button>
-        <button id="allowAll" hidden>Allow for this task</button>
-        <button id="deny">Don’t allow</button>
+  <section class="setup" id="setup" hidden>
+    <h1>Pair with your Mac</h1>
+    <p id="setupWhy">This browser isn’t paired with a Mac yet.</p>
+    <div class="steps">
+      <div class="step"><b>1</b><div>On your Mac, click Updraft in the menu bar, then <strong>Connect iPhone…</strong></div></div>
+      <div class="step"><b>2</b><div>Scan the QR code with your iPhone’s Camera and tap the link.</div></div>
+    </div>
+  </section>
+
+  <div id="app" hidden style="display:contents">
+    <div class="top">
+      <span class="dot" id="dot"></span>
+      <div class="who"><div class="mac" id="mac">Your Mac</div><div class="ai" id="ai"></div></div>
+      <button class="icon-btn" id="newChat" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+    </div>
+    <div class="banner" id="banner" hidden></div>
+    <div class="screen" id="screen" role="button" aria-label="Show the screen bigger">
+      <div class="wait" id="wait">Connecting…</div>
+      <img id="frame" alt="Your Mac's screen" hidden />
+      <div class="pill" id="pill" hidden><span id="pillText"></span></div>
+      <button class="icon-btn close" id="closeFull" aria-label="Close" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="chat" id="chat">
+      <div class="empty" id="empty">
+        <h1 id="emptyTitle">What should I do?</h1>
+        <p>Say it or type it. You’ll see your Mac do it live.</p>
+        <div class="chips" id="chips"></div>
       </div>
+    </div>
+    <div class="bottom">
+      <button class="stop" id="stop" hidden>■ Stop</button>
+      <form class="compose" id="form">
+        <textarea id="input" rows="1" placeholder="Ask…" enterkeyhint="send" autocomplete="off"></textarea>
+        <button class="send" id="send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </form>
+      <div class="hint">To talk, tap the mic on your keyboard.</div>
+    </div>
+  </div>
+
+  <div class="sheet-bg" id="sheet" hidden>
+    <div class="sheet">
+      <div class="q" id="askWho">Claude wants to</div>
+      <div class="what" id="askWhat"></div>
+      <button class="yes" id="allow">Allow</button>
+      <button class="no" id="deny">Don’t allow</button>
+      <button class="all" id="allowAll" hidden>Allow everything for this task</button>
     </div>
   </div>
   <script src="/remote.js"></script>

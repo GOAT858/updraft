@@ -150,7 +150,7 @@ test('the QR code opens a page on the Mac that works in Safari or opens the app'
   const get = async (p) => { const r = await fetch(`http://127.0.0.1:${server.port}${p}`); return { status: r.status, text: await r.text(), csp: r.headers.get('content-security-policy') }; };
   const page = await get('/pair?code=135790');
   assert.equal(page.status, 200);
-  assert.match(page.text, /Use it in Safari/);
+  assert.match(page.text, />Start</);
   assert.ok(page.text.includes('href="/remote?code=135790"'));
   assert.ok(page.text.includes(`updraft://pair?code=135790&amp;name=Test%20Mac&amp;host=127.0.0.1&amp;port=${server.port}`));
   // Without a code in the link, the page shows none (it never reveals the current one).

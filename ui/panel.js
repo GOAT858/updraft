@@ -8,6 +8,7 @@ let listening = false;
 let confirmId = null;
 let lastEsc = 0;
 let lineTimer = null;
+let who = 'Claude';
 
 function fit() {
   requestAnimationFrame(() => api.send('panel:resize', $('shell').offsetHeight + 16));
@@ -27,7 +28,7 @@ function say(text, { error = false, keep = false } = {}) {
 function setRunning(on) {
   running = on;
   stopBtn.hidden = !on;
-  input.placeholder = listening ? 'Listening…' : on ? 'Tell Claude something else…' : 'Ask Claude…';
+  input.placeholder = listening ? 'Listening…' : on ? `Tell ${who} something else…` : `Ask ${who}…`;
   fit();
 }
 
@@ -89,7 +90,7 @@ api.on('confirm:show', ({ id, action, allowAll }) => {
   confirmId = id;
   confirmBox.hidden = false;
   $('allowAll').hidden = !allowAll;
-  confirmBox.querySelector('.c-action').textContent = allowAll ? `Next step: ${action}` : `Claude wants to ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+  confirmBox.querySelector('.c-action').textContent = allowAll ? `Next step: ${action}` : `${who} wants to ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
   fit();
   $('allow').focus();
 });
@@ -114,8 +115,11 @@ api.on('voice:sent', () => { input.value = ''; });
 api.on('voice:error', (text) => say(text, { error: true }));
 api.on('auth:changed', (s) => { if (s.method !== 'none') say(''); });
 
+api.on('assistant', (a) => { who = a.name || 'AI'; setRunning(running); });
+
 (async () => {
   const init = await api.invoke('panel:init');
+  if (init.assistant) { who = init.assistant.name; setRunning(false); }
   if (init.hotkey) input.title = `Open or stop with ${init.hotkey}`;
   if (init.auth.method === 'none') say('Sign in to an AI provider in Settings to start.', { error: true, keep: true });
   else if (init.settings.target !== 'workspace' && (!init.permissions.accessibility || init.permissions.screen !== 'granted')) {

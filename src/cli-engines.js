@@ -51,18 +51,64 @@ export async function openCodeStatus() {
   return { installed: true, path: bin, providers, ready: providers.length > 0 };
 }
 
+// Every model OpenCode can reach, with what it can do. `usable` means it can see
+// screenshots and call tools, which Updraft needs.
+export function parseVerboseModels(text) {
+  const out = [];
+  const lines = strip(text).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const id = lines[i].trim();
+    if (!/^[\w.-]+\/\S+$/.test(id) || lines[i + 1]?.trim() !== '{') continue;
+    let depth = 0, j = i + 1, body = '';
+    for (; j < lines.length; j++) {
+      body += lines[j] + '\n';
+      depth += (lines[j].match(/{/g) || []).length - (lines[j].match(/}/g) || []).length;
+      if (depth === 0) break;
+    }
+    i = j;
+    let m;
+    try { m = JSON.parse(body); } catch { continue; }
+    const caps = m.capabilities || {};
+    const image = !!(caps.input?.image || caps.attachment);
+    out.push({
+      id, name: m.name || id, provider: m.providerID || id.split('/')[0],
+      toolcall: !!caps.toolcall, image, usable: !!caps.toolcall && image,
+      free: !!m.cost && !(m.cost.input || m.cost.output), status: m.status || 'active',
+    });
+  }
+  return out;
+}
+
 let modelCache = null;
+export function cachedOpenCodeModels() { return modelCache?.list || []; }
 export async function openCodeModels() {
   if (modelCache && Date.now() - modelCache.at < 10 * 60 * 1000) return modelCache.list;
   const bin = findOpenCode();
   if (!bin) return [];
-  const r = await run(bin, ['models'], 60000);
-  const list = strip(r.out).split('\n').map((l) => l.trim()).filter((l) => /^[\w.-]+\/\S+$/.test(l));
-  modelCache = { at: Date.now(), list };
+  const r = await run(bin, ['models', '--verbose'], 90000);
+  const list = parseVerboseModels(r.out).filter((m) => m.status !== 'deprecated');
+  if (list.length) modelCache = { at: Date.now(), list };
   return list;
 }
 
 export const geminiStatus = () => ({ installed: !!findGemini() });
+
+// What went wrong with an OpenCode model, in words you can act on.
+export function explainModelError(why, model = '') {
+  const t = String(why);
+  if (/key limit exceeded|insufficient (credits|funds)|credit balance|402|payment required/i.test(t)) {
+    return /openrouter/i.test(model) || /openrouter/i.test(t)
+      ? 'OpenRouter refused: your OpenRouter key has no credit or a $0 limit. Raise the limit at openrouter.ai → Keys, or pick a Google or free model in Updraft Settings.'
+      : 'The provider says there is no credit left on this account. Pick another model in Updraft Settings.';
+  }
+  if (/free usage limit/i.test(t)) return "OpenCode's free models have hit today's limit. Pick a Google or OpenRouter model in Updraft Settings, or try again tomorrow.";
+  if (/image|vision|multimodal|attachment/i.test(t) && /support|allow|accept/i.test(t)) return "This model can't see screenshots. Pick another model in Updraft Settings.";
+  if (/tool/i.test(t) && /support|allow/i.test(t)) return "This model can't use tools, so it can't click or type. Pick another model in Updraft Settings.";
+  if (/model.*(not found|does not exist|unknown)|no such model|404/i.test(t)) return 'That model is no longer available. Pick another model in Updraft Settings.';
+  if (/rate.?limit|429|too many requests|overloaded|503/i.test(t)) return 'The provider is busy right now. Wait a moment and try again, or pick another model.';
+  if (/api key|unauthori[sz]ed|401|invalid.*key/i.test(t)) return 'The provider rejected the key OpenCode has for it. Run "opencode auth login" in Terminal to fix it.';
+  return t;
+}
 
 function usageLimit(text) {
   return /usage limit|rate limit|limit reached|quota|insufficient credits|credit balance/i.test(text);
@@ -236,6 +282,10 @@ export class CodexAgent extends CliAgent {
       '-c', `mcp_servers.updraft.url="${url}"`,
       '-c', 'mcp_servers.updraft.bearer_token_env_var="UPDRAFT_MCP_TOKEN"',
       '-c', 'mcp_servers.updraft.tool_timeout_sec=900',
+      // Updraft's tools gate themselves (approvals, teach mode, Enter in mail and
+      // chat), so Codex shouldn't block them: with approval_policy "never", Codex
+      // otherwise refuses every MCP call.
+      '-c', 'mcp_servers.updraft.default_tools_approval_mode="approve"',
       '-c', 'approval_policy="never"',
       '-i', shotFile, '--', prompt,
     ];
@@ -278,6 +328,12 @@ export class OpenCodeAgent extends CliAgent {
 
   modelLabel() { return this._settings().opencodeModel || 'opencode default'; }
 
+  _noteModel(id, ok, error) {
+    if (typeof this.store.update !== 'function') return;
+    const health = { ...(this._settings().modelHealth || {}), [id]: { ok, at: new Date().toISOString(), ...(error ? { error } : {}) } };
+    this.store.update({ modelHealth: health });
+  }
+
   newSession() {
     super.newSession();
     this.sessionId = null;
@@ -310,7 +366,13 @@ export class OpenCodeAgent extends CliAgent {
     const env = { ...shellEnv(), OPENCODE_CONFIG: cfgFile };
     const texts = [];
     let error = '';
+    // A model that goes quiet for two minutes is stuck; stop and say so.
+    let lastSign = Date.now();
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastSign > 120000) { error = 'The model stopped responding.'; this._kill(); }
+    }, 5000);
     const r = await this._spawn(bin, args, env, (ev) => {
+      lastSign = Date.now();
       if (ev.sessionID) this.sessionId = ev.sessionID;
       const part = ev.part || {};
       if (ev.type === 'text' && part.text?.trim()) {
@@ -324,16 +386,24 @@ export class OpenCodeAgent extends CliAgent {
       // there and report it instead of waiting forever.
       if (!/message="stream error"/.test(line) || /agent=title/.test(line)) return;
       const m = line.match(/error\.error="([^"]+)/);
-      error = (m ? m[1] : 'The model stopped with an error.').replace(/^AI_APICallError:\s*/, '');
+      error = (m ? m[1] : 'The model stopped with an error.').replace(/^AI_[A-Za-z]+Error:\s*/, '');
       this._kill();
     });
+    clearInterval(watchdog);
     this.sessionAt = Date.now();
     if (this.abort.signal.aborted) return {};
+    const id = model || 'default';
     if (error || (r.code && !texts.length)) {
       const why = error || r.errTail.split('\n').filter(Boolean).slice(-2).join(' ') || `OpenCode exited (${r.code})`;
-      if (usageLimit(why)) return { error: `Your model provider says you're out of credits or over a limit. ${why}` };
-      return { error: why };
+      const plain = explainModelError(why, model);
+      this._noteModel(id, false, plain);
+      return { error: plain };
     }
+    if (!texts.length && !this.steps) {
+      this._noteModel(id, false, 'It finished without doing anything.');
+      return { error: "The model finished without looking at the screen or replying. It may not handle Updraft's tools well; try another model in Settings." };
+    }
+    this._noteModel(id, true);
     return { reply: texts[texts.length - 1] || '' };
   }
 }

@@ -3,43 +3,103 @@
 // browser. Voice comes from the keyboard's mic.
 const $ = (id) => document.getElementById(id);
 const TOKEN = 'updraft-token';
+const SUGGESTIONS = ["What's on my screen?", 'Open my email', 'Scroll down', 'Find the weather for today'];
+
 let ws = null;
 let frameUrl = null;
-let working = false;
 let askId = null;
 let retryTimer = null;
+let everConnected = false;
+let ai = { name: 'Claude', model: '' };
 
-function add(cls, text) {
+// ----- the conversation -----
+
+function scrollDown() { $('chat').scrollTop = $('chat').scrollHeight; }
+
+function add(kind, text) {
   if (!text) return;
+  $('empty').hidden = true;
   const el = document.createElement('div');
-  el.className = cls;
-  el.textContent = text;
-  $('log').appendChild(el);
-  while ($('log').children.length > 60) $('log').firstChild.remove();
-  $('log').scrollTop = $('log').scrollHeight;
+  if (kind === 'ai') {
+    el.className = 'msg ai';
+    const from = document.createElement('div');
+    from.className = 'from';
+    from.textContent = ai.name;
+    const body = document.createElement('div');
+    body.textContent = text;
+    el.append(from, body);
+  } else {
+    el.className = kind === 'you' ? 'msg you' : kind === 'problem' ? 'problem' : 'note';
+    el.textContent = text;
+  }
+  $('chat').appendChild(el);
+  while ($('chat').children.length > 80) $('chat').children[1].remove();
+  scrollDown();
+}
+
+function clearChat() {
+  for (const el of [...$('chat').children]) if (el.id !== 'empty') el.remove();
+  $('empty').hidden = false;
+}
+
+function setAI(a) {
+  if (!a) return;
+  ai = { name: a.name || 'AI', model: a.model || '' };
+  $('ai').textContent = ai.model ? `${ai.model}` : '';
+  $('emptyTitle').textContent = `What should ${ai.name} do?`;
+  $('askWho').textContent = `${ai.name} wants to`;
+  setWorking(!$('stop').hidden, $('pillText').textContent);
 }
 
 function setWorking(on, text) {
-  working = on;
   $('stop').hidden = !on;
-  $('send').hidden = on;
-  $('status').hidden = !on || !text;
-  $('status').textContent = text || '';
+  $('pill').hidden = !on;
+  $('pillText').textContent = text || (on ? 'Working…' : '');
+  $('input').placeholder = on ? `Tell ${ai.name} something else…` : `Ask ${ai.name}…`;
 }
 
+function chips() {
+  const box = $('chips');
+  box.innerHTML = '';
+  for (const s of SUGGESTIONS) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = s;
+    b.onclick = () => submit(s);
+    box.appendChild(b);
+  }
+}
+
+// ----- connecting -----
+
 function send(obj) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+  if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; }
+  return false;
+}
+
+function showSetup(why) {
+  $('app').hidden = true;
+  $('setup').hidden = false;
+  if (why) $('setupWhy').textContent = why;
+}
+
+function showApp() {
+  $('setup').hidden = true;
+  $('app').hidden = false;
+}
+
+function banner(text) {
+  $('banner').hidden = !text;
+  $('banner').textContent = text || '';
 }
 
 function connect() {
   clearTimeout(retryTimer);
-  const params = new URLSearchParams(location.search);
-  const code = params.get('code');
+  const code = new URLSearchParams(location.search).get('code');
   const token = localStorage.getItem(TOKEN);
-  if (!code && !token) {
-    $('placeholder').textContent = 'Not paired yet. On your Mac, open Updraft → Connect iPhone, and scan the QR code.';
-    return;
-  }
+  if (!code && !token) { showSetup(); return; }
+  showApp();
+  if (everConnected) banner('Reconnecting to your Mac…');
   ws = new WebSocket(`ws://${location.host}/`);
   ws.binaryType = 'blob';
   ws.onopen = () => {
@@ -47,15 +107,7 @@ function connect() {
     else send({ type: 'hello', token, via: 'web' });
   };
   ws.onmessage = (e) => {
-    if (typeof e.data !== 'string') {
-      const url = URL.createObjectURL(e.data);
-      $('frame').src = url;
-      $('frame').hidden = false;
-      $('placeholder').hidden = true;
-      if (frameUrl) URL.revokeObjectURL(frameUrl);
-      frameUrl = url;
-      return;
-    }
+    if (typeof e.data !== 'string') return showFrame(e.data);
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
     handle(m);
@@ -63,8 +115,20 @@ function connect() {
   ws.onclose = () => {
     $('dot').classList.remove('on');
     setWorking(false);
-    if (localStorage.getItem(TOKEN)) retryTimer = setTimeout(connect, 3000);
+    if (localStorage.getItem(TOKEN)) {
+      banner('Can’t reach your Mac. Check it’s awake and on this Wi-Fi. Retrying…');
+      retryTimer = setTimeout(connect, 3000);
+    }
   };
+}
+
+function showFrame(blob) {
+  const url = URL.createObjectURL(blob);
+  $('frame').src = url;
+  $('frame').hidden = false;
+  $('wait').hidden = true;
+  if (frameUrl) URL.revokeObjectURL(frameUrl);
+  frameUrl = url;
 }
 
 function handle(m) {
@@ -74,69 +138,93 @@ function handle(m) {
       history.replaceState(null, '', '/remote'); // the code is used up
       break;
     case 'pair-failed':
-      add('error', m.text);
       history.replaceState(null, '', '/remote');
+      showSetup(`${m.text} Then scan the new QR code.`);
       break;
     case 'unpaired':
       localStorage.removeItem(TOKEN);
-      $('frame').hidden = true;
-      $('placeholder').hidden = false;
-      $('placeholder').textContent = 'This browser isn’t paired with your Mac anymore. Open Updraft → Connect iPhone on the Mac and scan the QR code again.';
+      showSetup('This browser isn’t paired with your Mac anymore.');
       break;
     case 'welcome':
+      everConnected = true;
+      banner('');
       $('dot').classList.add('on');
       $('mac').textContent = m.mac || 'Your Mac';
-      $('placeholder').textContent = 'Waiting for video…';
+      $('wait').textContent = 'Waiting for the screen…';
+      setAI(m.assistant);
       if (m.status) setWorking(m.status.state !== 'idle', m.status.text);
       send({ type: 'video', on: true, maxWidth: Math.min(1280, Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 2))), quality: 0.6, fps: 6 });
       break;
-    case 'status': setWorking(m.state !== 'idle', m.text); break;
+    case 'assistant': setAI(m); break;
+    case 'status':
+      setWorking(m.state !== 'idle', m.text);
+      break;
     case 'user': if (m.source !== 'phone') add('you', m.text); break;
     case 'progress': add('note', m.text); break;
-    case 'reply': add(m.kind === 'error' ? 'error' : '', m.text); break;
-    case 'error': add('error', m.text); break;
+    case 'reply': add(m.kind === 'error' ? 'problem' : 'ai', m.text); break;
+    case 'error': add('problem', m.text); break;
     case 'novideo':
-      $('placeholder').hidden = false;
       $('frame').hidden = true;
-      $('placeholder').textContent = 'Your Mac isn’t sharing its screen. Check Screen Recording for Updraft on the Mac.';
+      $('wait').hidden = false;
+      $('wait').textContent = 'Your Mac isn’t sharing its screen. On the Mac, allow Screen Recording for Updraft.';
       break;
     case 'confirm':
       askId = m.id;
-      $('askAction').textContent = m.action;
+      $('askWhat').textContent = m.action;
       $('allowAll').hidden = !m.allowAll;
-      $('ask').hidden = false;
+      $('sheet').hidden = false;
       break;
     case 'confirm-clear':
-      if (askId === m.id) { askId = null; $('ask').hidden = true; }
+      if (askId === m.id) { askId = null; $('sheet').hidden = true; }
       break;
     default: break;
   }
+}
+
+// ----- doing things -----
+
+function submit(text) {
+  const t = String(text || '').trim();
+  if (!t) return;
+  if (!send({ type: 'submit', text: t })) { add('problem', 'Not connected to your Mac yet. Try again in a moment.'); return; }
+  add('you', t);
+  $('input').value = '';
+  grow();
 }
 
 function answer(ok) {
   if (askId == null) return;
   send({ type: 'confirm', id: askId, ok });
   askId = null;
-  $('ask').hidden = true;
+  $('sheet').hidden = true;
 }
 
-$('form').onsubmit = (e) => {
-  e.preventDefault();
-  const text = $('input').value.trim();
-  if (!text) return;
-  $('input').value = '';
-  add('you', text);
-  send({ type: 'submit', text });
-};
+function grow() {
+  const el = $('input');
+  el.style.height = '40px';
+  el.style.height = `${Math.min(120, el.scrollHeight)}px`;
+  $('send').disabled = !el.value.trim();
+}
+
+$('form').onsubmit = (e) => { e.preventDefault(); submit($('input').value); };
+$('input').addEventListener('input', grow);
 $('input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('form').requestSubmit(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit($('input').value); }
 });
 $('stop').onclick = () => send({ type: 'stop' });
-$('newSession').onclick = () => { $('log').innerHTML = ''; send({ type: 'new' }); };
+$('newChat').onclick = () => { clearChat(); send({ type: 'new' }); };
 $('allow').onclick = () => answer(true);
 $('allowAll').onclick = () => answer('all');
 $('deny').onclick = () => answer(false);
+$('screen').onclick = (e) => {
+  if (e.target.closest('#closeFull')) return;
+  if (!$('frame').hidden) { $('screen').classList.add('full'); $('closeFull').hidden = false; }
+};
+$('closeFull').onclick = () => { $('screen').classList.remove('full'); $('closeFull').hidden = true; };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && (!ws || ws.readyState > 1)) connect();
 });
+
+chips();
+setAI(ai);
 connect();
