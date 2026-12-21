@@ -9,7 +9,8 @@ Updraft is an original macOS app with its own name, look and code. It runs on **
 `ios/` is a native SwiftUI app, **Updraft for iPhone**. Say or type what you want, watch your Mac's screen live, approve risky steps and stop Claude, all from your phone.
 
 - **Pairing:** on the Mac, Settings → Phone → Pair a phone shows a 6-digit code, valid for 5 minutes. The iPhone finds the Mac on your Wi-Fi (Bonjour, `_updraft._tcp`) and pairs once. The Mac keeps only a hash of the phone's token, and you can remove a phone anytime.
-- **One connection:** a WebSocket (`src/ws.js`, `src/phone.js`) carries your requests, Claude's progress, approvals and about 6 JPEG frames a second. Password fields are blacked out in the frames too. Requests from web pages are refused.
+- **Wi-Fi or Bluetooth:** the phone tries Wi-Fi first and falls back to Bluetooth when the Mac isn't on the same network. On Bluetooth, the Mac's helper advertises an LE service and opens an encrypted L2CAP channel (iOS asks to pair the first time). It relays that channel to the same phone server, so one pairing works for both.
+- **One connection:** a WebSocket (`src/ws.js`, `src/phone.js`) carries your requests, Claude's progress, approvals and live JPEG frames: about 6 a second on Wi-Fi, 3 small ones on Bluetooth. Password fields are blacked out in the frames too. Requests from web pages are refused.
 - **Voice:** Apple speech recognition, on the iPhone when it can.
 - **Demo mode:** a scripted pretend Mac, for trying the app and for App Review.
 
@@ -171,7 +172,7 @@ ui/                  bar, overlay, live capture, settings
 npm test
 ```
 
-There are 51 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
+There are 52 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
 
 - batch order and `toolset_name` echoing, and halting after a failure
 - steering, confirmation denials and teach mode
@@ -183,6 +184,7 @@ There are 51 tests. They run the agent loop against a fake Claude stream and a f
 - the subscription engine end to end, with a fake `claude` calling Updraft's real MCP endpoint
 - the Workspace: key mapping, clicks, typing, scrolling, the private clipboard, refused shortcuts, masks and the messaging-site check
 - the phone link: pairing codes, wrong-code lockout, token reconnects, commands, approvals, video frames, removing a phone, refusing web pages
+- the Bluetooth relay in the native helper, driven over a local socket in place of the radio
 
 `electron . --smoke` also drives a test page in the real, hidden Workspace window and checks what the page received.
 

@@ -11,6 +11,7 @@
 		0A0000000000000000000021 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000011 /* Views.swift */; };
 		0A0000000000000000000022 /* MacLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000012 /* MacLink.swift */; };
 		0A0000000000000000000023 /* Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000013 /* Support.swift */; };
+		0A0000000000000000000024 /* Transports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000014 /* Transports.swift */; };
 		0A0000000000000000000025 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000015 /* Assets.xcassets */; };
 		0A0000000000000000000027 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000017 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
@@ -21,6 +22,7 @@
 		0A0000000000000000000011 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		0A0000000000000000000012 /* MacLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLink.swift; sourceTree = "<group>"; };
 		0A0000000000000000000013 /* Support.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Support.swift; sourceTree = "<group>"; };
+		0A0000000000000000000014 /* Transports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transports.swift; sourceTree = "<group>"; };
 		0A0000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0A0000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0A0000000000000000000017 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -60,6 +62,7 @@
 				0A0000000000000000000011 /* Views.swift */,
 				0A0000000000000000000012 /* MacLink.swift */,
 				0A0000000000000000000013 /* Support.swift */,
+				0A0000000000000000000014 /* Transports.swift */,
 				0A0000000000000000000015 /* Assets.xcassets */,
 				0A0000000000000000000016 /* Info.plist */,
 				0A0000000000000000000017 /* PrivacyInfo.xcprivacy */,
@@ -141,6 +144,7 @@
 				0A0000000000000000000021 /* Views.swift in Sources */,
 				0A0000000000000000000022 /* MacLink.swift in Sources */,
 				0A0000000000000000000023 /* Support.swift in Sources */,
+				0A0000000000000000000024 /* Transports.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -217,6 +221,7 @@
 				INFOPLIST_FILE = Updraft/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Updraft;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Updraft connects to your Mac over Bluetooth when you're not on the same Wi-Fi.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Updraft finds your Mac on this Wi-Fi network and connects to it, so you can control it and see its screen.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Updraft listens after you tap the talk button, so you can speak your request instead of typing.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Updraft turns what you say into text for your Mac.";
@@ -250,6 +255,7 @@
 				INFOPLIST_FILE = Updraft/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Updraft;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Updraft connects to your Mac over Bluetooth when you're not on the same Wi-Fi.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Updraft finds your Mac on this Wi-Fi network and connects to it, so you can control it and see its screen.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Updraft listens after you tap the talk button, so you can speak your request instead of typing.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Updraft turns what you say into text for your Mac.";

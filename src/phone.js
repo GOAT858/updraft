@@ -70,7 +70,7 @@ export class PhoneServer extends EventEmitter {
   removeDevice(id) {
     this.devices = this.devices.filter((d) => d.id !== id);
     this._save();
-    for (const c of this.clients) if (c.deviceId === id) c.close(4001, 'removed');
+    for (const c of this.clients) if (c.deviceId === id) { c.send({ type: 'unpaired' }); c.close(4001, 'removed'); }
     this.emit('devices');
   }
 
@@ -195,11 +195,16 @@ export class PhoneServer extends EventEmitter {
       case 'stop': this.emit('stop'); break;
       case 'new': this.emit('new'); break;
       case 'confirm': this.emit('confirm', { id: m.id, ok: m.ok === 'all' ? 'all' : !!m.ok }); break;
-      case 'video':
+      case 'video': {
+        // Wi-Fi phones get big, frequent frames; Bluetooth asks for small, slow ones.
+        const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Number(v) || d));
         conn.video = !!m.on;
-        conn.maxWidth = Math.max(320, Math.min(1600, Number(m.maxWidth) || 960));
+        conn.maxWidth = clamp(m.maxWidth, 240, 1600, 960);
+        conn.quality = clamp(m.quality, 0.25, 0.85, 0.6);
+        conn.fps = clamp(m.fps, 1, 10, 6);
         this._videoLoop();
         break;
+      }
       case 'ping': conn.send({ type: 'pong' }); break;
       default: break;
     }
@@ -224,8 +229,9 @@ export class PhoneServer extends EventEmitter {
     this.broadcast({ type: 'confirm-clear', id });
   }
 
-  // Live video: about 6 frames a second while any phone is watching. A phone
-  // that falls behind skips frames instead of piling them up.
+  // Live video while any phone is watching, at each phone's own size and rate
+  // (about 6 a second on Wi-Fi). A phone that falls behind skips frames instead
+  // of piling them up.
   _videoLoop() {
     const watchers = [...this.clients].filter((c) => c.video);
     if (!watchers.length) {
@@ -236,21 +242,31 @@ export class PhoneServer extends EventEmitter {
     if (this.videoTimer || this.videoBusy) return;
     const tick = async () => {
       this.videoTimer = null;
-      const now = [...this.clients].filter((c) => c.video && c.buffered < 600000);
-      if (now.length) {
+      const t = Date.now();
+      const due = [...this.clients].filter((c) => c.video && c.buffered < 600000 && t - (c.lastFrameAt || 0) >= 1000 / (c.fps || 6) - 30);
+      if (due.length) {
         this.videoBusy = true;
-        try {
-          const maxWidth = Math.max(...now.map((c) => c.maxWidth || 960));
-          const frame = await this.getFrame({ maxWidth });
-          if (frame) for (const c of now) c.sendBinary(frame);
-          else for (const c of now) c.send({ type: 'novideo' });
-        } catch (e) {
-          for (const c of now) c.send({ type: 'novideo', text: e.message });
-        } finally {
-          this.videoBusy = false;
+        const groups = new Map();
+        for (const c of due) {
+          const key = `${c.maxWidth || 960}|${c.quality || 0.6}`;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(c);
         }
+        for (const [key, list] of groups) {
+          const [maxWidth, quality] = key.split('|').map(Number);
+          try {
+            const frame = await this.getFrame({ maxWidth, quality });
+            for (const c of list) {
+              c.lastFrameAt = t;
+              if (frame) c.sendBinary(frame); else c.send({ type: 'novideo' });
+            }
+          } catch (e) {
+            for (const c of list) { c.lastFrameAt = t; c.send({ type: 'novideo', text: e.message }); }
+          }
+        }
+        this.videoBusy = false;
       }
-      if ([...this.clients].some((c) => c.video)) this.videoTimer = setTimeout(tick, 160);
+      if ([...this.clients].some((c) => c.video)) this.videoTimer = setTimeout(tick, 80);
     };
     this.videoTimer = setTimeout(tick, 0);
   }

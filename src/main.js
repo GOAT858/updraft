@@ -442,14 +442,14 @@ function wireIpc() {
   ipcMain.handle('phone:state', () => phoneState());
   ipcMain.handle('phone:pair', async () => {
     store.update({ phoneEnabled: true });
-    await phone.start();
+    await startPhone();
     phone.openPairing();
     return phoneState();
   });
   ipcMain.handle('phone:cancelPair', () => { phone.closePairing(); return phoneState(); });
   ipcMain.handle('phone:enable', async (_e, on) => {
     store.update({ phoneEnabled: !!on });
-    if (on) await phone.start(); else phone.stop();
+    if (on) await startPhone(); else stopPhone();
     return phoneState();
   });
   ipcMain.handle('phone:remove', (_e, id) => { phone.removeDevice(id); return phoneState(); });
@@ -849,26 +849,40 @@ function macName() {
   catch { return os.hostname(); }
 }
 
+let bluetooth = { state: 'off', connections: 0 };
+
 function phoneState() {
-  return { enabled: !!store.get('phoneEnabled'), running: phone.running, pairing: phone.pairingInfo(), devices: phone.listDevices() };
+  return { enabled: !!store.get('phoneEnabled'), running: phone.running, pairing: phone.pairingInfo(), devices: phone.listDevices(), bluetooth };
+}
+
+// Bluetooth rides on the phone server: the helper advertises it and relays each
+// Bluetooth channel to the server on localhost.
+async function startPhone() {
+  await phone.start();
+  helper.call('ble_start', { port: phone.port, name: `Updraft on ${phone.macName}` }).catch(() => {});
+}
+
+function stopPhone() {
+  phone.stop();
+  helper.call('ble_stop').catch(() => {});
 }
 
 // What the phone shows: the screen Claude works on, about 6 times a second.
 // Password fields are blacked out here too.
 let phoneMasks = { at: 0, rects: [] };
-async function phoneFrame({ maxWidth = 960 }) {
+async function phoneFrame({ maxWidth = 960, quality = 0.6 }) {
   if (onWorkspace()) {
     if (!workspace.alive) return null;
     const { width, height } = await workspace.size();
     const w = Math.min(maxWidth, width), h = Math.round((height * w) / width);
     const masks = (await wsExec.masks()).rects;
-    const img = await workspace.shot({ width: w, height: h, masks, quality: 0.6 });
+    const img = await workspace.shot({ width: w, height: h, masks, quality });
     return Buffer.from(img.data, 'base64');
   }
   const b = primary().bounds;
   const w = Math.min(maxWidth, b.width), h = Math.round((b.height * w) / b.width);
   if (Date.now() - phoneMasks.at > 700) phoneMasks = { at: Date.now(), rects: (await screenExec.masks()).rects };
-  const img = await captureApi.grab({ width: w, height: h, quality: 0.6, masks: phoneMasks.rects });
+  const img = await captureApi.grab({ width: w, height: h, quality, masks: phoneMasks.rects });
   return Buffer.from(img.data, 'base64');
 }
 
@@ -886,5 +900,11 @@ function setupPhone() {
   for (const ev of ['progress', 'reply', 'error', 'user', 'steer', 'done', 'remembered']) {
     agent.on(ev, (payload) => phone.broadcast({ type: ev, ...payload }));
   }
-  if (store.get('phoneEnabled') && !SMOKE && !SELFTEST) phone.start().catch((e) => console.error('[phone]', e.message));
+  helper.on('ble', (m) => {
+    bluetooth = { state: m.state, connections: m.connections || 0, error: m.error };
+    tell();
+  });
+  // A restarted helper forgets Bluetooth; start it again.
+  helper.on('ready', () => { if (phone.running) helper.call('ble_start', { port: phone.port, name: `Updraft on ${phone.macName}` }).catch(() => {}); });
+  if (store.get('phoneEnabled') && !SMOKE && !SELFTEST) startPhone().catch((e) => console.error('[phone]', e.message));
 }

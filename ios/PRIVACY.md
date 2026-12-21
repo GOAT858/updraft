@@ -10,7 +10,7 @@ does the work on your computer.
 - **No data collection.** The iPhone app has no accounts, analytics, advertising or tracking. We
   don't run servers that receive your data.
 - **Your Mac only.** The app connects only to a Mac you pair with a one-time code, over your
-  local network. What you type or say, your answers to approval prompts, and the live picture of
+  local network or, when you aren't on the same network, an encrypted Bluetooth connection. What you type or say, your answers to approval prompts, and the live picture of
   your Mac's screen travel only between your iPhone and that Mac.
 - **Voice.** When you tap the mic, Apple's speech recognition turns your speech into text, on
   the iPhone when your device supports it, otherwise through Apple's service under Apple's

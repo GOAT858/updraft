@@ -46,9 +46,13 @@ project, or let Xcode Cloud number the builds (Workflow → Environment → buil
 
 1. On your Mac, open Updraft → **Settings → Phone → Pair a phone**.
 2. On your iPhone (same Wi-Fi), open Updraft. Pick your Mac and type the 6-digit code.
-3. Allow **Local Network** when iOS asks. Allow the microphone and speech recognition the
-   first time you tap the mic.
-4. If macOS asks whether Updraft may accept incoming network connections, click **Allow**.
+3. Allow **Local Network** and **Bluetooth** when iOS asks. Allow the microphone and speech
+   recognition the first time you tap the mic.
+4. On the Mac, allow Updraft to use **Bluetooth**, and click **Allow** if macOS asks whether it
+   may accept incoming network connections.
+5. Away from your Wi-Fi, the phone connects over Bluetooth instead: keep it within about 10 m
+   of the Mac. The first Bluetooth connection asks to pair the two devices. Video is smaller and
+   slower over Bluetooth.
 
 ## 6. Listing (paste into App Store Connect)
 
@@ -98,8 +102,9 @@ screen, the transcript and an approval prompt.
 > Lisbon") and tap send. You'll see the live screen update, Claude's progress, and an approval
 > prompt (Allow / Don't allow). Nothing is sent anywhere in the demo.
 >
-> Permissions: Local Network (to find and connect to the Mac), Microphone and Speech Recognition
-> (only when the user taps the mic, to turn speech into text). The app collects no data.
+> Permissions: Local Network and Bluetooth (to find and connect to the user's own Mac, over Wi-Fi
+> or, when they aren't on the same network, Bluetooth), Microphone and Speech Recognition (only
+> when the user taps the mic, to turn speech into text). The app collects no data.
 
 Attach a short screen recording of the real thing: the iPhone controlling a Mac. Reviewers
 often ask for one when an app needs other hardware.

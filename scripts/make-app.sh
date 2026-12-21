@@ -24,6 +24,7 @@ set_key CFBundleDisplayName Updraft
 set_key CFBundleIdentifier app.updraft.desktop
 set_key NSMicrophoneUsageDescription "Updraft listens when you talk to Claude."
 set_key NSSpeechRecognitionUsageDescription "Updraft turns what you say into instructions for Claude, on your Mac."
+set_key NSBluetoothAlwaysUsageDescription "Updraft uses Bluetooth to connect to the Updraft app on your iPhone."
 /usr/libexec/PlistBuddy -c "Delete :LSUIElement" "$PL" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$PL"
 # Sign with the local "Updraft Local Signing" certificate when it exists, so macOS

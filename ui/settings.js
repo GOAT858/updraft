@@ -297,6 +297,14 @@ function renderPhone(p) {
   const on = p.enabled && p.running;
   pill($('phoneState'), on, on ? 'On' : 'Off');
   $('phoneToggle').textContent = p.enabled ? 'Turn off' : 'Turn on';
+  const bt = p.bluetooth || {};
+  $('btState').textContent = !on ? '' : {
+    advertising: `Bluetooth: on${bt.connections ? ` · ${bt.connections} phone${bt.connections === 1 ? '' : 's'} connected` : ''}.`,
+    on: 'Bluetooth: starting…', starting: 'Bluetooth: starting…',
+    off: 'Bluetooth is turned off on this Mac. Wi-Fi still works.',
+    unauthorized: 'Bluetooth: not allowed. Turn on Updraft in System Settings → Privacy & Security → Bluetooth. Wi-Fi still works.',
+    unsupported: 'This Mac has no Bluetooth LE. Wi-Fi still works.',
+  }[bt.state] || (bt.error ? `Bluetooth: ${bt.error}` : '');
   const code = p.pairing && p.pairing.code;
   $('pairBox').hidden = !code;
   if (code) {

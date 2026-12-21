@@ -87,6 +87,7 @@ struct PairView: View {
     @ObservedObject var link: MacLink
     var onDemo: () -> Void
     @StateObject private var finder = MacFinder()
+    @StateObject private var nearby = BluetoothFinder()
     @State private var picked: FoundMac?
     @State private var manual = false
     @State private var code = ""
@@ -115,6 +116,23 @@ struct PairView: View {
                 } footer: {
                     Text(finder.problem ?? "On your Mac, open Updraft Settings → Phone and click Pair a phone.")
                 }
+                Section {
+                    if nearby.macs.isEmpty {
+                        Text(nearby.problem ?? "None nearby yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(nearby.macs) { mac in
+                        Button {
+                            picked = FoundMac(id: mac.id.uuidString, name: mac.name, kind: .bluetooth, bleId: mac.id)
+                            code = ""
+                        } label: {
+                            Label(mac.name, systemImage: "dot.radiowaves.left.and.right")
+                        }
+                    }
+                } header: {
+                    Text("Nearby over Bluetooth")
+                } footer: {
+                    Text("For when your iPhone and Mac aren't on the same Wi-Fi. Video is smaller and slower over Bluetooth.")
+                }
                 if let error = link.pairError {
                     Section { Text(error).foregroundStyle(.red) }
                 }
@@ -130,8 +148,8 @@ struct PairView: View {
                 }
             }
         }
-        .onAppear { finder.start() }
-        .onDisappear { finder.stop() }
+        .onAppear { finder.start(); nearby.start() }
+        .onDisappear { finder.stop(); nearby.stop() }
         .sheet(item: $picked) { mac in
             CodeSheet(title: mac.name, code: $code) {
                 link.pair(with: mac, code: code)
@@ -237,6 +255,10 @@ struct SessionView: View {
         HStack(spacing: 8) {
             Circle().fill(dotColor).frame(width: 8, height: 8)
             Text(link.saved?.name ?? "Mac").font(.headline).lineLimit(1)
+            if let via = link.via, !link.isDemo {
+                Label(via == .bluetooth ? "Bluetooth" : "Wi-Fi", systemImage: via == .bluetooth ? "dot.radiowaves.left.and.right" : "wifi")
+                    .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+            }
             Spacer()
             Menu {
                 Button("New session", systemImage: "square.and.pencil") { link.newSession() }

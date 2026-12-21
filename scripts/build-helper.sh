@@ -9,6 +9,7 @@ fi
 echo "Building native helper…"
 swiftc -O native/helper.swift -o build/updraft-helper \
   -framework AppKit -framework ApplicationServices -framework AVFoundation -framework Speech \
+  -framework CoreBluetooth -framework Network \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/Info.plist
 codesign --force --sign - --identifier app.updraft.helper build/updraft-helper 2>/dev/null || true
 echo "Built build/updraft-helper"

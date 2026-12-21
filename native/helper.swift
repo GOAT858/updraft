@@ -10,8 +10,10 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import CoreBluetooth
 import CoreGraphics
 import Foundation
+import Network
 import Speech
 
 let MAGIC: Int64 = 0x5550_4452  // "UPDR"
@@ -458,6 +460,22 @@ func handle(_ a: [String: Any]) throws -> [String: Any] {
     var ok = false
     DispatchQueue.main.sync { ok = app.activate(options: [.activateIgnoringOtherApps]) }
     return ["ok": ok]
+  case "ble_start":
+    guard let port = a["port"] as? Int else { throw HelperError.bad("ble_start needs port") }
+    let name = (a["name"] as? String) ?? "Updraft"
+    DispatchQueue.main.async { ble.start(port: port, name: name) }
+    return [:]
+  case "ble_stop":
+    DispatchQueue.main.async { ble.stop() }
+    return [:]
+  case "bridge_selftest":
+    // Relays a local TCP connection exactly like a Bluetooth channel, for tests.
+    guard let port = a["port"] as? Int, let framePort = a["framePort"] as? Int else { throw HelperError.bad("needs port and framePort") }
+    var i: InputStream?, o: OutputStream?
+    Stream.getStreamsToHost(withName: "127.0.0.1", port: framePort, inputStream: &i, outputStream: &o)
+    guard let i, let o else { throw HelperError.bad("could not connect") }
+    DispatchQueue.main.async { ble.port = port; ble.attach(input: i, output: o, keep: nil) }
+    return [:]
   default:
     throw HelperError.bad("Unknown command: \(cmd)")
   }
@@ -676,6 +694,234 @@ func listen() {
   NSApplication.shared.setActivationPolicy(.prohibited)
   RunLoop.main.run()
 }
+
+// MARK: - Bluetooth link to the iPhone app
+//
+// Updraft advertises a Bluetooth LE service. The iPhone app reads the L2CAP channel
+// number from it and opens an encrypted L2CAP channel (iOS asks to pair the first
+// time). Each channel is relayed to Updraft's phone server on localhost, so pairing
+// codes, tokens and approvals work exactly as they do over Wi-Fi.
+//
+// Frames on the channel: 1 byte type (1 text JSON, 2 JPEG frame, 3 close),
+// 4 bytes big-endian length, then the payload.
+
+let bleServiceUUID = CBUUID(string: "6B1E4C9A-2D7F-4E8B-9C1A-5F3D2E7B8A10")
+let blePSMUUID = CBUUID(string: "6B1E4C9A-2D7F-4E8B-9C1A-5F3D2E7B8A11")
+
+final class FrameBridge: NSObject, StreamDelegate {
+  let input: InputStream
+  let output: OutputStream
+  let port: Int
+  let keep: AnyObject?          // the L2CAP channel; the streams die with it
+  let onEnd: (FrameBridge) -> Void
+  var ws: NWConnection?
+  var inBuf = Data()
+  var outBuf = Data()
+  var waitingFrame: Data?       // newest video frame, sent when the link has room
+  var ended = false
+  var wsReady = false
+  var early: [Data] = []        // messages from the phone before the relay is up
+
+  init(input: InputStream, output: OutputStream, port: Int, keep: AnyObject?, onEnd: @escaping (FrameBridge) -> Void) {
+    self.input = input; self.output = output; self.port = port; self.keep = keep; self.onEnd = onEnd
+  }
+
+  func start() {
+    for s in [input as Stream, output as Stream] {
+      s.delegate = self
+      s.schedule(in: .main, forMode: .default)
+      s.open()
+    }
+    let params = NWParameters.tcp
+    let opts = NWProtocolWebSocket.Options()
+    opts.autoReplyPing = true
+    opts.maximumMessageSize = 16 << 20
+    params.defaultProtocolStack.applicationProtocols.insert(opts, at: 0)
+    let c = NWConnection(to: .url(URL(string: "ws://127.0.0.1:\(port)/")!), using: params)
+    ws = c
+    c.stateUpdateHandler = { [weak self] st in
+      guard let self else { return }
+      switch st {
+      case .ready:
+        self.wsReady = true
+        for m in self.early { self.wsSend(m) }
+        self.early = []
+        self.receive()
+      case .failed, .cancelled: self.end()
+      default: break
+      }
+    }
+    c.start(queue: .main)
+  }
+
+  func wsSend(_ data: Data) {
+    let meta = NWProtocolWebSocket.Metadata(opcode: .text)
+    ws?.send(content: data, contentContext: NWConnection.ContentContext(identifier: "m", metadata: [meta]), isComplete: true, completion: .contentProcessed { _ in })
+  }
+
+  func receive() {
+    ws?.receiveMessage { [weak self] data, ctx, _, error in
+      guard let self, !self.ended else { return }
+      if error != nil { self.end(); return }
+      if let data, let meta = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata {
+        switch meta.opcode {
+        case .text: self.enqueue(1, data)
+        case .binary:
+          // Bluetooth is slow: keep only the newest frame while the link is busy.
+          if self.outBuf.count > 48_000 { self.waitingFrame = data } else { self.enqueue(2, data) }
+        case .close: self.enqueue(3, Data()); self.end(); return
+        default: break
+        }
+      }
+      self.receive()
+    }
+  }
+
+  func enqueue(_ type: UInt8, _ payload: Data) {
+    var head = Data([type])
+    var len = UInt32(payload.count).bigEndian
+    head.append(Data(bytes: &len, count: 4))
+    outBuf.append(head)
+    outBuf.append(payload)
+    flush()
+  }
+
+  func flush() {
+    while output.hasSpaceAvailable && !outBuf.isEmpty {
+      let n = outBuf.withUnsafeBytes { raw -> Int in
+        output.write(raw.bindMemory(to: UInt8.self).baseAddress!, maxLength: min(raw.count, 8192))
+      }
+      if n <= 0 { break }
+      outBuf.removeFirst(n)
+    }
+    if outBuf.isEmpty, let f = waitingFrame {
+      waitingFrame = nil
+      enqueue(2, f)
+    }
+  }
+
+  func readInput() {
+    var chunk = [UInt8](repeating: 0, count: 4096)
+    while input.hasBytesAvailable {
+      let n = input.read(&chunk, maxLength: chunk.count)
+      if n <= 0 { break }
+      inBuf.append(contentsOf: chunk[0..<n])
+    }
+    while inBuf.count >= 5 {
+      let type = inBuf[inBuf.startIndex]
+      let len = inBuf.subdata(in: inBuf.startIndex + 1 ..< inBuf.startIndex + 5).reduce(0) { ($0 << 8) | Int($1) }
+      if len > 1 << 20 { end(); return }
+      guard inBuf.count >= 5 + len else { break }
+      let payload = inBuf.subdata(in: inBuf.startIndex + 5 ..< inBuf.startIndex + 5 + len)
+      inBuf.removeFirst(5 + len)
+      if type == 1 { if wsReady { wsSend(payload) } else { early.append(payload) } }
+      else if type == 3 { end(); return }
+    }
+  }
+
+  func stream(_ s: Stream, handle e: Stream.Event) {
+    switch e {
+    case .hasBytesAvailable: if s === input { readInput() }
+    case .hasSpaceAvailable: if s === output { flush() }
+    case .errorOccurred, .endEncountered: end()
+    default: break
+    }
+  }
+
+  func end() {
+    if ended { return }
+    ended = true
+    ws?.cancel()
+    for s in [input as Stream, output as Stream] { s.close(); s.remove(from: .main, forMode: .default) }
+    onEnd(self)
+  }
+}
+
+final class BLEPeripheral: NSObject, CBPeripheralManagerDelegate {
+  var manager: CBPeripheralManager?
+  var port = 0
+  var name = "Updraft"
+  var psm: CBL2CAPPSM = 0
+  var wanted = false
+  var bridges: [FrameBridge] = []
+  var state = "off"
+
+  func start(port: Int, name: String) {
+    self.port = port
+    self.name = name
+    wanted = true
+    if manager == nil { manager = CBPeripheralManager(delegate: self, queue: .main) }
+    else if manager?.state == .poweredOn && psm == 0 { manager?.publishL2CAPChannel(withEncryption: true) }
+  }
+
+  func stop() {
+    wanted = false
+    guard let m = manager else { return }
+    m.stopAdvertising()
+    m.removeAllServices()
+    if psm != 0 { m.unpublishL2CAPChannel(psm) }
+    psm = 0
+    for b in bridges { b.end() }
+    bridges = []
+  }
+
+  func report(_ extra: [String: Any] = [:]) {
+    var e: [String: Any] = ["event": "ble", "state": state, "connections": bridges.count]
+    for (k, v) in extra { e[k] = v }
+    emit(e)
+  }
+
+  func peripheralManagerDidUpdateState(_ m: CBPeripheralManager) {
+    switch m.state {
+    case .poweredOn:
+      state = "on"
+      if wanted && psm == 0 { m.publishL2CAPChannel(withEncryption: true) }
+    case .poweredOff: state = "off"; psm = 0
+    case .unauthorized: state = "unauthorized"
+    case .unsupported: state = "unsupported"
+    default: state = "starting"
+    }
+    report()
+  }
+
+  func peripheralManager(_ m: CBPeripheralManager, didPublishL2CAPChannel PSM: CBL2CAPPSM, error: Error?) {
+    if let error { report(["error": error.localizedDescription]); return }
+    psm = PSM
+    var le = PSM.littleEndian
+    let ch = CBMutableCharacteristic(type: blePSMUUID, properties: [.read], value: Data(bytes: &le, count: 2), permissions: [.readable])
+    let svc = CBMutableService(type: bleServiceUUID, primary: true)
+    svc.characteristics = [ch]
+    m.add(svc)
+  }
+
+  func peripheralManager(_ m: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+    if let error { report(["error": error.localizedDescription]); return }
+    m.startAdvertising([CBAdvertisementDataLocalNameKey: name, CBAdvertisementDataServiceUUIDsKey: [bleServiceUUID]])
+  }
+
+  func peripheralManagerDidStartAdvertising(_ m: CBPeripheralManager, error: Error?) {
+    if let error { report(["error": error.localizedDescription]); return }
+    state = "advertising"
+    report(["psm": Int(psm)])
+  }
+
+  func peripheralManager(_ m: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {
+    guard let channel, error == nil else { report(["error": error?.localizedDescription ?? "channel failed"]); return }
+    attach(input: channel.inputStream, output: channel.outputStream, keep: channel)
+  }
+
+  func attach(input: InputStream, output: OutputStream, keep: AnyObject?) {
+    let b = FrameBridge(input: input, output: output, port: port, keep: keep) { [weak self] done in
+      self?.bridges.removeAll { $0 === done }
+      self?.report()
+    }
+    bridges.append(b)
+    b.start()
+    report()
+  }
+}
+
+let ble = BLEPeripheral()
 
 // MARK: - Main
 

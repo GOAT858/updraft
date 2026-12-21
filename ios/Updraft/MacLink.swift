@@ -1,6 +1,6 @@
-// The connection to Updraft on your Mac: finding it on the Wi-Fi, pairing,
-// and one WebSocket that carries your requests, Claude's progress, approvals
-// and live JPEG frames of the screen.
+// The connection to Updraft on your Mac: finding it (Wi-Fi or Bluetooth),
+// pairing, and one link that carries your requests, Claude's progress,
+// approvals and live JPEG frames of the screen. Transports.swift has the links.
 import Foundation
 import Network
 import UIKit
@@ -8,7 +8,9 @@ import UIKit
 struct FoundMac: Identifiable, Hashable {
     let id: String
     let name: String
-    let endpoint: NWEndpoint
+    let kind: LinkKind
+    var endpoint: NWEndpoint? = nil
+    var bleId: UUID? = nil
 }
 
 /// Finds Macs running Updraft on the local network (Bonjour, _updraft._tcp).
@@ -24,7 +26,7 @@ final class MacFinder: ObservableObject {
             let list: [FoundMac] = results.compactMap { r in
                 guard case let .service(name, _, _, _) = r.endpoint else { return nil }
                 let shown = name.hasPrefix("Updraft on ") ? String(name.dropFirst("Updraft on ".count)) : name
-                return FoundMac(id: name, name: shown, endpoint: r.endpoint)
+                return FoundMac(id: name, name: shown, kind: .wifi, endpoint: r.endpoint)
             }.sorted { $0.name < $1.name }
             DispatchQueue.main.async { self?.macs = list }
         }
@@ -62,18 +64,21 @@ struct Approval: Identifiable, Equatable {
     let allowAll: Bool
 }
 
-/// Where a paired Mac is: its Bonjour name, and the last address that worked.
+/// Where a paired Mac is: its Bonjour name, the last address that worked, and
+/// its Bluetooth identity once it has been reached that way.
 struct SavedMac: Codable, Equatable {
     var name: String
     var service: String?
     var host: String?
     var port: UInt16?
+    var bleId: String?
 }
 
 final class MacLink: ObservableObject {
     enum State: Equatable { case idle, connecting, connected, offline(String) }
 
     @Published var state: State = .idle
+    @Published var via: LinkKind?
     @Published var frame: UIImage?
     @Published var status = ""
     @Published var working = false
@@ -84,12 +89,12 @@ final class MacLink: ObservableObject {
     @Published var noVideo = false
 
     let isDemo: Bool
-    private var conn: NWConnection?
+    private var transport: Transport?
     private var pendingPairCode: String?
+    private var pendingSave: SavedMac?
     private var wantVideo = false
     private var retry: DispatchWorkItem?
     private var generation = 0
-    private let queue = DispatchQueue(label: "updraft.link")
     private var demo: DemoScript?
 
     init(demo: Bool = false) {
@@ -109,38 +114,119 @@ final class MacLink: ObservableObject {
     // MARK: pairing and connecting
 
     func pair(with mac: FoundMac, code: String) {
-        saved = nil
-        pairError = nil
-        pendingPairCode = code
-        open(mac.endpoint, savedName: mac.name, service: mac.id)
+        startPairing(code)
+        switch mac.kind {
+        case .wifi:
+            guard let ep = mac.endpoint else { return }
+            pendingSave = SavedMac(name: mac.name, service: mac.id)
+            use(wifi(ep, last: nil))
+        case .bluetooth:
+            pendingSave = SavedMac(name: mac.name, bleId: mac.bleId?.uuidString)
+            use(bluetooth(id: mac.bleId, name: mac.name))
+        }
     }
 
     func pair(host: String, port: UInt16, code: String) {
+        startPairing(code)
+        pendingSave = SavedMac(name: host, host: host, port: port)
+        use(wifi(.hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 47470), last: nil))
+    }
+
+    private func startPairing(_ code: String) {
+        disconnect()
         saved = nil
         pairError = nil
         pendingPairCode = code
-        open(.hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 47470),
-             savedName: host, service: nil, host: host, port: port)
     }
 
+    /// Wi-Fi first; if the Mac isn't on this network, Bluetooth.
     func connect() {
         if isDemo { state = .connected; demo?.start(); return }
-        if conn != nil, state == .connected || state == .connecting { return }
+        if transport != nil, state == .connected || state == .connecting { return }
         guard let mac = saved else { return }
-        if let service = mac.service {
-            open(.service(name: service, type: "_updraft._tcp", domain: "local.", interface: nil), savedName: mac.name, service: service)
-        } else if let host = mac.host, let port = mac.port {
-            open(.hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 47470),
-                 savedName: mac.name, service: nil, host: host, port: port)
+        pendingSave = mac
+        if let t = wifiTransport(for: mac) {
+            use(t) { [weak self] _ in self?.useBluetooth(for: mac, afterWiFi: true) }
+        } else {
+            useBluetooth(for: mac)
         }
+    }
+
+    private func useBluetooth(for mac: SavedMac, afterWiFi: Bool = false) {
+        triedWiFi = afterWiFi
+        use(bluetooth(id: mac.bleId.flatMap(UUID.init(uuidString:)), name: mac.name))
+    }
+    private var triedWiFi = false
+
+    private func wifiTransport(for mac: SavedMac) -> WiFiTransport? {
+        let last = mac.host.flatMap { h in mac.port.map { (h, $0) } }
+        if let service = mac.service {
+            return wifi(.service(name: service, type: "_updraft._tcp", domain: "local.", interface: nil), last: last)
+        }
+        if let (h, p) = last {
+            return wifi(.hostPort(host: NWEndpoint.Host(h), port: NWEndpoint.Port(rawValue: p) ?? 47470), last: nil)
+        }
+        return nil
+    }
+
+    private func wifi(_ endpoint: NWEndpoint, last: (String, UInt16)?) -> WiFiTransport {
+        let t = WiFiTransport(target: endpoint, lastAddress: last)
+        t.onResolved = { [weak self] host, port in
+            self?.pendingSave?.host = host
+            self?.pendingSave?.port = port
+        }
+        return t
+    }
+
+    private func bluetooth(id: UUID?, name: String?) -> BluetoothTransport {
+        let t = BluetoothTransport(id: id, name: name)
+        t.onIdentified = { [weak self] uuid in self?.pendingSave?.bleId = uuid.uuidString }
+        return t
+    }
+
+    /// Starts a link. `otherwise` runs if it fails before connecting (the fallback).
+    private func use(_ t: Transport, otherwise: ((String) -> Void)? = nil) {
+        retry?.cancel()
+        generation += 1
+        let gen = generation
+        transport?.cancel()
+        transport = t
+        state = .connecting
+        var reachedMac = false
+        t.onReady = { [weak self] in
+            guard let self, gen == self.generation else { return }
+            reachedMac = true
+            if let code = self.pendingPairCode {
+                self.send(["type": "pair", "code": code, "device": UIDevice.current.name])
+            } else if let token = Keychain.read("token") {
+                self.send(["type": "hello", "token": token])
+            }
+        }
+        t.onText = { [weak self] data in
+            guard let self, gen == self.generation,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            self.handle(obj)
+        }
+        t.onBinary = { [weak self] data in
+            guard let self, gen == self.generation, let img = UIImage(data: data) else { return }
+            self.frame = img
+            self.noVideo = false
+        }
+        t.onFail = { [weak self] why in
+            guard let self, gen == self.generation else { return }
+            self.transport = nil
+            if !reachedMac, let otherwise, self.pendingPairCode == nil { otherwise(why) }
+            else { self.offline(why) }
+        }
+        t.start()
     }
 
     func disconnect() {
         retry?.cancel()
         generation += 1
-        conn?.cancel()
-        conn = nil
-        if !isDemo { state = .idle }
+        transport?.cancel()
+        transport = nil
+        if !isDemo { state = .idle; via = nil }
     }
 
     func forgetMac() {
@@ -152,115 +238,17 @@ final class MacLink: ObservableObject {
         frame = nil
     }
 
-    private var pendingSave: SavedMac?
-
-    // A Bonjour name is resolved to an address first; the WebSocket then goes there.
-    private func open(_ endpoint: NWEndpoint, savedName: String, service: String?, host: String? = nil, port: UInt16? = nil) {
-        retry?.cancel()
-        generation += 1
-        let gen = generation
-        conn?.cancel()
-        state = .connecting
-        pendingSave = SavedMac(name: savedName, service: service, host: host, port: port)
-        if case .service = endpoint {
-            // Prefer IPv4: a link-local IPv6 address can't be written into a URL reliably.
-            let probeParams = NWParameters.tcp
-            if let ip = probeParams.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options { ip.version = .v4 }
-            let probe = NWConnection(to: endpoint, using: probeParams)
-            probe.stateUpdateHandler = { [weak self] st in
-                guard let self else { return }
-                switch st {
-                case .ready:
-                    let remote = probe.currentPath?.remoteEndpoint
-                    probe.cancel()
-                    DispatchQueue.main.async {
-                        guard gen == self.generation else { return }
-                        if case let .hostPort(h, p)? = remote {
-                            self.pendingSave?.host = Self.hostString(h)
-                            self.pendingSave?.port = p.rawValue
-                            self.openSocket(.hostPort(host: h, port: p), gen: gen)
-                        } else {
-                            self.openSocket(endpoint, gen: gen)
-                        }
-                    }
-                case .failed, .waiting:
-                    probe.cancel()
-                    DispatchQueue.main.async {
-                        guard gen == self.generation else { return }
-                        // Fall back to the last address that worked.
-                        if let h = self.saved?.host, let p = self.saved?.port {
-                            self.openSocket(.hostPort(host: NWEndpoint.Host(h), port: NWEndpoint.Port(rawValue: p) ?? 47470), gen: gen)
-                        } else {
-                            self.offline("Can't reach your Mac. Check that it's awake, on the same Wi-Fi, and that Phone is on in Updraft's Settings.")
-                        }
-                    }
-                default: break
-                }
-            }
-            probe.start(queue: queue)
-        } else {
-            openSocket(endpoint, gen: gen)
-        }
-    }
-
-    private static func hostString(_ h: NWEndpoint.Host) -> String {
-        switch h {
-        case .name(let n, _): return n
-        case .ipv4(let a): return "\(a)"
-        case .ipv6(let a): return "\(a)".components(separatedBy: "%").first ?? "\(a)"
-        @unknown default: return "\(h)"
-        }
-    }
-
-    private func openSocket(_ target: NWEndpoint, gen: Int) {
-        // The WebSocket handshake needs a URL, so an address becomes ws://host:port/.
-        var endpoint = target
-        if case let .hostPort(h, p) = target {
-            let hs = Self.hostString(h)
-            if let url = URL(string: "ws://\(hs.contains(":") ? "[\(hs)]" : hs):\(p.rawValue)/") { endpoint = .url(url) }
-        }
-        let params = NWParameters.tcp
-        let ws = NWProtocolWebSocket.Options()
-        ws.autoReplyPing = true
-        ws.maximumMessageSize = 16 * 1024 * 1024
-        params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
-        let c = NWConnection(to: endpoint, using: params)
-        conn = c
-        c.stateUpdateHandler = { [weak self] st in
-            DispatchQueue.main.async {
-                guard let self, gen == self.generation else { return }
-                switch st {
-                case .ready:
-                    if let code = self.pendingPairCode {
-                        self.send(["type": "pair", "code": code, "device": UIDevice.current.name])
-                    } else if let token = Keychain.read("token") {
-                        self.send(["type": "hello", "token": token])
-                    }
-                    self.receive(on: c, gen: gen)
-                case .failed(let e):
-                    self.offline("Lost the connection to your Mac (\(e.localizedDescription)).")
-                case .waiting(let e):
-                    self.offline("Waiting for your Mac (\(e.localizedDescription)).")
-                case .cancelled:
-                    break
-                default: break
-                }
-            }
-        }
-        c.start(queue: queue)
-    }
-
     private func offline(_ why: String) {
-        conn?.cancel()
-        conn = nil
         working = false
+        via = nil
         if pendingPairCode != nil {
             pendingPairCode = nil
             pairError = why
             state = .idle
             return
         }
-        state = .offline(why)
+        state = .offline(triedWiFi ? "Can't reach your Mac on this Wi-Fi or over Bluetooth. \(why)" : why)
+        triedWiFi = false
         // Try again in a few seconds while the app is open.
         let work = DispatchWorkItem { [weak self] in
             guard let self, case .offline = self.state else { return }
@@ -270,42 +258,15 @@ final class MacLink: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
 
-    private func receive(on c: NWConnection, gen: Int) {
-        c.receiveMessage { [weak self] data, context, _, error in
-            guard let self else { return }
-            if let error {
-                DispatchQueue.main.async { if gen == self.generation { self.offline("Lost the connection to your Mac (\(error.localizedDescription)).") } }
-                return
-            }
-            if let data, let meta = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata {
-                switch meta.opcode {
-                case .binary:
-                    if let img = UIImage(data: data) {
-                        DispatchQueue.main.async { if gen == self.generation { self.frame = img; self.noVideo = false } }
-                    }
-                case .text:
-                    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                        DispatchQueue.main.async { if gen == self.generation { self.handle(obj) } }
-                    }
-                case .close:
-                    let code = meta.closeCode
-                    DispatchQueue.main.async {
-                        guard gen == self.generation else { return }
-                        if case .privateCode(let n) = code, n == 4001 { self.unpaired(); return }
-                        self.offline("Your Mac closed the connection.")
-                    }
-                    return
-                default: break
-                }
-            }
-            self.receive(on: c, gen: gen)
-        }
-    }
-
     private func unpaired() {
         let wasPairing = pendingPairCode != nil
         forgetMac()
         if !wasPairing { pairError = "This iPhone isn't paired with that Mac anymore. Pair it again." }
+    }
+
+    private func remember(_ mac: SavedMac) {
+        saved = mac
+        if let data = try? JSONEncoder().encode(mac) { UserDefaults.standard.set(data, forKey: "savedMac") }
     }
 
     private func handle(_ m: [String: Any]) {
@@ -318,8 +279,7 @@ final class MacLink: ObservableObject {
                 pendingPairCode = nil
                 if var mac = pendingSave {
                     if let n = m["mac"] as? String { mac.name = n }
-                    saved = mac
-                    if let data = try? JSONEncoder().encode(mac) { UserDefaults.standard.set(data, forKey: "savedMac") }
+                    remember(mac)
                 }
             }
         case "pair-failed":
@@ -330,11 +290,10 @@ final class MacLink: ObservableObject {
             unpaired()
         case "welcome":
             state = .connected
-            if var mac = saved ?? pendingSave {
+            via = transport?.kind
+            if var mac = pendingSave ?? saved {
                 if let n = m["mac"] as? String { mac.name = n }
-                if let h = pendingSave?.host { mac.host = h; mac.port = pendingSave?.port }
-                saved = mac
-                if let data = try? JSONEncoder().encode(mac) { UserDefaults.standard.set(data, forKey: "savedMac") }
+                remember(mac)
             }
             if let s = m["status"] as? [String: Any] { applyStatus(s) }
             if wantVideo { setVideo(true) }
@@ -376,10 +335,8 @@ final class MacLink: ObservableObject {
     // MARK: commands
 
     func send(_ obj: [String: Any]) {
-        guard let c = conn, let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
-        let meta = NWProtocolWebSocket.Metadata(opcode: .text)
-        let ctx = NWConnection.ContentContext(identifier: "message", metadata: [meta])
-        c.send(content: data, contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in })
+        guard let t = transport, let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        t.send(text: data)
     }
 
     func submit(_ text: String) {
@@ -411,7 +368,12 @@ final class MacLink: ObservableObject {
     func setVideo(_ on: Bool) {
         wantVideo = on
         if isDemo { return }
-        let width = Int(UIScreen.main.nativeBounds.height.rounded()) // the long edge, for landscape
-        send(["type": "video", "on": on, "maxWidth": min(1280, max(640, width))])
+        if transport?.kind == .bluetooth {
+            // Bluetooth carries far less than Wi-Fi: small frames, a few a second.
+            send(["type": "video", "on": on, "maxWidth": 480, "quality": 0.45, "fps": 3])
+        } else {
+            let width = Int(UIScreen.main.nativeBounds.height.rounded()) // the long edge, for landscape
+            send(["type": "video", "on": on, "maxWidth": min(1280, max(640, width)), "quality": 0.6, "fps": 6])
+        }
     }
 }

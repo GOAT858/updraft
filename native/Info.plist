@@ -5,6 +5,7 @@
   <key>CFBundleIdentifier</key><string>app.updraft.helper</string>
   <key>CFBundleName</key><string>Updraft Helper</string>
   <key>NSMicrophoneUsageDescription</key><string>Updraft listens when you talk to Claude.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Updraft uses Bluetooth to connect to the Updraft app on your iPhone.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Updraft turns what you say into instructions for Claude, on your Mac.</string>
 </dict>
 </plist>
