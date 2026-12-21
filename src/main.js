@@ -164,8 +164,8 @@ function openSettings(tab) {
     return;
   }
   settingsWin = new BrowserWindow({
-    width: 780, height: 680, minWidth: 640, minHeight: 520, show: false,
-    title: 'Updraft', titleBarStyle: 'hiddenInset', backgroundColor: '#111018',
+    width: 560, height: 760, minWidth: 480, minHeight: 520, show: false,
+    title: 'Updraft', titleBarStyle: 'hiddenInset', backgroundColor: '#111015',
     webPreferences: prefs(),
   });
   settingsWin.loadFile(ui('settings.html'), { query: tab ? { tab } : {} });
@@ -495,7 +495,10 @@ function wireIpc() {
     if ('target' in patch) { clearOverlays(); syncCapture(); }
     if (['engine', 'ccModel', 'opencodeModel', 'mode', 'customInstructions', 'target'].some((k) => k in patch)) agent.newSession();
     sendPanel('settings:changed', store.publicSettings());
-    if (['engine', 'ccModel', 'opencodeModel', 'model'].some((k) => k in patch)) announceAssistant();
+    if (['engine', 'ccModel', 'opencodeModel', 'model'].some((k) => k in patch)) {
+      announceAssistant();
+      modelOptions().then((o) => phone?.broadcast({ type: 'models', ...o })).catch(() => {});
+    }
     return { settings: store.publicSettings(), hotkey: registeredHotkey };
   });
   ipcMain.handle('memory:forget', (_e, i) => { store.forget(i); return store.memory; });
@@ -508,6 +511,8 @@ function wireIpc() {
     return { claude, codex, opencode, gemini: geminiStatus() };
   });
   ipcMain.handle('opencode:models', () => openCodeModels());
+  ipcMain.handle('models:list', (_e, fresh) => modelOptions({ fresh: !!fresh }));
+  ipcMain.handle('models:set', (_e, choice) => chooseModel(choice));
   ipcMain.handle('auth:test', () => auth.test());
   ipcMain.handle('auth:installAnt', (e) => auth.installAnt((line) => e.sender.send('auth:log', line)));
   ipcMain.handle('auth:signIn', async (e) => {
@@ -673,6 +678,69 @@ function phoneMenuLabel() {
   return on ? `iPhone connected (${on.via === 'bluetooth' ? 'Bluetooth' : on.via === 'web' ? 'Safari' : 'Wi-Fi'})…` : 'Connect iPhone…';
 }
 
+// ---------- choosing the AI ----------
+
+const CLAUDE_PLAN_MODELS = [['default', 'Claude · plan default'], ['opus', 'Claude Opus'], ['sonnet', 'Claude Sonnet'], ['haiku', 'Claude Haiku · fastest']];
+const CLAUDE_API_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5'], ['claude-fable-5-2', 'Claude Fable 5.2']];
+const PROVIDER_NAMES = { google: 'Google Gemini', openrouter: 'OpenRouter', opencode: 'OpenCode', vercel: 'Vercel', deepseek: 'DeepSeek' };
+
+function currentChoice() {
+  const s = store.settings;
+  const model = { subscription: s.ccModel || 'default', opencode: s.opencodeModel || '', api: s.model || 'claude-opus-5-5', codex: '' }[s.engine] ?? '';
+  return { engine: s.engine || 'subscription', model };
+}
+
+// Every AI and model you can pick, grouped, with whether it's ready to use.
+let optionsCache = null;
+async function modelOptions({ fresh = false } = {}) {
+  if (!fresh && optionsCache && Date.now() - optionsCache.at < 60000) return { current: currentChoice(), options: optionsCache.options };
+  const [cc, cx, oc, api] = await Promise.all([claudeCodeStatus(), codexStatus(), openCodeStatus(), auth.status()]);
+  const options = [];
+  const claudeReady = !!(cc.loggedIn && cc.viaSubscription);
+  for (const [model, label] of CLAUDE_PLAN_MODELS) {
+    options.push({ engine: 'subscription', model, label, group: 'Claude · your plan', ready: claudeReady, fix: claudeReady ? '' : 'On your Mac, run "claude" in Terminal and type /login.' });
+  }
+  options.push({ engine: 'codex', model: '', label: 'ChatGPT', group: 'ChatGPT · your plan', ready: !!cx.loggedIn, fix: cx.loggedIn ? '' : cx.installed ? 'On your Mac, run "codex login" in Terminal.' : 'Install Codex on your Mac first.' });
+  if (oc.installed) {
+    const health = store.get('modelHealth') || {};
+    const usable = (await openCodeModels()).filter((m) => m.usable);
+    const rank = (m) => (health[m.id]?.ok ? 0 : m.provider === 'google' ? 1 : m.free ? 2 : 3);
+    for (const m of usable.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))) {
+      options.push({
+        engine: 'opencode', model: m.id, label: m.name, free: m.free,
+        group: health[m.id]?.ok ? 'Worked on this Mac' : `OpenCode · ${PROVIDER_NAMES[m.provider] || m.provider}`,
+        ready: !!oc.ready, worked: health[m.id] ? !!health[m.id].ok : null, note: health[m.id] && !health[m.id].ok ? health[m.id].error : '',
+        fix: oc.ready ? '' : 'On your Mac, run "opencode auth login" in Terminal.',
+      });
+    }
+  }
+  const apiReady = api.method !== 'none';
+  for (const [model, label] of CLAUDE_API_MODELS) {
+    options.push({ engine: 'api', model, label, group: 'Claude API · credits', ready: apiReady, fix: apiReady ? '' : 'Sign in to the Claude API in Updraft Settings on your Mac.' });
+  }
+  optionsCache = { at: Date.now(), options };
+  return { current: currentChoice(), options };
+}
+
+// Switches to an AI and model from the list (Settings or a phone).
+async function chooseModel({ engine, model }) {
+  const { options } = await modelOptions();
+  const pick = options.find((o) => o.engine === engine && o.model === model)
+    || (engine === 'opencode' && !model ? { engine, model: '' } : null);
+  if (!pick) return { ok: false, error: 'That model isn’t available.' };
+  const patch = { engine };
+  if (engine === 'subscription') patch.ccModel = model || 'default';
+  if (engine === 'opencode') patch.opencodeModel = model;
+  if (engine === 'api') patch.model = model;
+  store.update(patch);
+  agent.newSession();
+  announceAssistant();
+  sendPanel('settings:changed', store.publicSettings());
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('settings:changed', store.publicSettings());
+  phone?.broadcast({ type: 'models', ...(await modelOptions()) });
+  return { ok: true, ready: pick.ready !== false, fix: pick.fix || '' };
+}
+
 // The AI doing the work, by name: "Claude", "ChatGPT", "Gemini"...
 function assistant() {
   return assistantInfo(store.settings, cachedOpenCodeModels());
@@ -772,8 +840,9 @@ app.whenReady().then(async () => {
   if (SMOKE) return smokeTest();
 
   createTray();
-  // OpenCode's model names arrive after a few seconds; then everything relabels.
-  if (store.get('engine') === 'opencode') openCodeModels().then(() => announceAssistant()).catch(() => {});
+  // OpenCode's model names and the list of AI choices take a few seconds to
+  // gather; load them now so Settings and phones have them right away.
+  modelOptions().then(() => announceAssistant()).catch(() => {});
   registerHotkey(store.get('hotkey'));
 
   const status = await readiness();
@@ -841,6 +910,8 @@ async function smokeTest() {
   if (process.env.UPDRAFT_SMOKE_SHOTS) {
     await new Promise((r) => setTimeout(r, 1500));
     writeFileSync(path.join(app.getPath('userData'), 'connect-smoke.png'), (await connectWin.webContents.capturePage(undefined, { stayHidden: true })).toPNG());
+    await new Promise((r) => setTimeout(r, 9000));
+    writeFileSync(path.join(app.getPath('userData'), 'settings-smoke.png'), (await settingsWin.webContents.capturePage(undefined, { stayHidden: true })).toPNG());
     await panel.webContents.executeJavaScript(`document.getElementById('line').hidden = false; document.getElementById('line').textContent = 'Clicking the search box'; document.getElementById('stop').hidden = false;`);
     await new Promise((r) => setTimeout(r, 300));
     writeFileSync(path.join(app.getPath('userData'), 'panel-smoke.png'), (await panel.webContents.capturePage(undefined, { stayHidden: true })).toPNG());
@@ -849,7 +920,7 @@ async function smokeTest() {
     connect: await connectWin.webContents.executeJavaScript('!!document.getElementById("qr")'),
     panel: await panel.webContents.executeJavaScript('!!document.getElementById("input")'),
     overlay: await overlay.webContents.executeJavaScript('!!document.getElementById("layer")'),
-    settings: await settingsWin.webContents.executeJavaScript('!!document.querySelector("[data-tab]")'),
+    settings: await settingsWin.webContents.executeJavaScript('!!document.getElementById("providers")'),
     helper: await helper.ready.then(() => true).catch((e) => e.message),
     auth: await auth.status(),
     engine: store.get('engine'),
@@ -858,6 +929,11 @@ async function smokeTest() {
     permissions: permissions(),
     target: store.get('target'),
     workspace: await workspaceSmoke().catch((e) => ({ error: e.message })),
+    models: await modelOptions({ fresh: true }).then((o) => ({
+      count: o.options.length, current: o.current,
+      engines: [...new Set(o.options.map((x) => x.engine))],
+      ready: [...new Set(o.options.filter((x) => x.ready).map((x) => x.engine))],
+    })).catch((e) => ({ error: e.message })),
     screenFeed: { atStart: feedAtStart, onScreen: feedOnScreen, inWorkspace: feedInWorkspace },
   };
   console.log('SMOKE', JSON.stringify(result));
@@ -955,6 +1031,13 @@ function setupPhone() {
   phone.on('stop', () => agent.stop());
   phone.on('new', () => agent.newSession());
   phone.on('confirm', ({ id, ok }) => answerConfirm(id, ok));
+  phone.on('authed', (conn) => modelOptions().then((o) => conn.send({ type: 'models', ...o })).catch(() => {}));
+  phone.on('models', (conn) => modelOptions({ fresh: true }).then((o) => conn.send({ type: 'models', ...o })).catch(() => {}));
+  phone.on('set-model', async (choice, conn) => {
+    const r = await chooseModel(choice).catch((e) => ({ ok: false, error: e.message }));
+    if (!r.ok) conn.send({ type: 'error', text: r.error });
+    else if (!r.ready) conn.send({ type: 'error', text: `Switched, but it isn't ready yet. ${r.fix}` });
+  });
   const tell = () => {
     for (const w of [settingsWin, connectWin]) if (w && !w.isDestroyed()) w.webContents.send('phone:changed', phoneState());
   };

@@ -19,6 +19,8 @@ Building and shipping: see [ios/APP_STORE.md](ios/APP_STORE.md). This Mac's Xcod
 
 ## AI providers
 
+Pick the AI and model in Settings (one page: AI, iPhone, permissions, instructions), or from your phone: tap the model name in the Safari remote or the iPhone app.
+
 Each signs in with its own official app, so there's no API key to paste into Updraft:
 
 | Provider | Through | Notes |
@@ -173,7 +175,7 @@ ui/                  bar, overlay, live capture, settings
 npm test
 ```
 
-There are 58 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
+There are 59 tests. They run the agent loop against a fake Claude stream and a fake Mac, and cover:
 
 - batch order and `toolset_name` echoing, and halting after a failure
 - steering, confirmation denials and teach mode

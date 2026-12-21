@@ -230,6 +230,7 @@ struct SessionView: View {
     @StateObject private var dictation = Dictation()
     @State private var text = ""
     @State private var confirmForget = false
+    @State private var pickingModel = false
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -254,6 +255,7 @@ struct SessionView: View {
         } message: { a in
             Text(a.action)
         }
+        .sheet(isPresented: $pickingModel) { ModelPicker(link: link) }
         .confirmationDialog("Forget this Mac?", isPresented: $confirmForget) {
             Button("Forget", role: .destructive) { link.forgetMac() }
         } message: {
@@ -266,9 +268,17 @@ struct SessionView: View {
             Circle().fill(dotColor).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 0) {
                 Text(link.saved?.name ?? "Mac").font(.headline).lineLimit(1)
-                if !link.assistantModel.isEmpty {
-                    Text(link.assistantModel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Button {
+                    link.refreshModels()
+                    pickingModel = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(link.assistantModel.isEmpty ? link.assistantName : link.assistantModel).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.orange)
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
+                .accessibilityLabel("Choose the AI")
             }
             if let via = link.via, !link.isDemo {
                 Label(via == .bluetooth ? "Bluetooth" : "Wi-Fi", systemImage: via == .bluetooth ? "dot.radiowaves.left.and.right" : "wifi")
@@ -413,5 +423,62 @@ struct SessionView: View {
         let t = text
         text = ""
         link.submit(t)
+    }
+}
+
+// MARK: - Choosing the AI
+
+struct ModelPicker: View {
+    @ObservedObject var link: MacLink
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    private var groups: [(String, [ModelChoice])] {
+        let q = search.lowercased()
+        let list = link.modelChoices.filter { q.isEmpty || "\($0.label) \($0.group) \($0.model)".lowercased().contains(q) }
+        var order: [String] = []
+        var byGroup: [String: [ModelChoice]] = [:]
+        for c in list {
+            if byGroup[c.group] == nil { order.append(c.group) }
+            byGroup[c.group, default: []].append(c)
+        }
+        return order.map { ($0, byGroup[$0] ?? []) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if link.modelChoices.isEmpty {
+                    HStack(spacing: 12) { ProgressView(); Text("Loading the list from your Mac…").foregroundStyle(.secondary) }
+                }
+                ForEach(groups, id: \.0) { group, choices in
+                    Section(group) {
+                        ForEach(choices) { c in
+                            Button {
+                                link.choose(c)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(c.label).foregroundStyle(c.ready ? .primary : .secondary)
+                                        if !c.ready { Text(c.fix).font(.caption).foregroundStyle(.secondary) }
+                                        else if !c.note.isEmpty { Text(c.note).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    if c.free { Text("free").font(.caption2).foregroundStyle(.secondary) }
+                                    if c.worked == true { Image(systemName: "checkmark.seal").foregroundStyle(.green) }
+                                    if c.worked == false { Image(systemName: "exclamationmark.triangle").foregroundStyle(.red) }
+                                    if c.id == link.currentChoice { Image(systemName: "checkmark").foregroundStyle(.orange).fontWeight(.bold) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $search, prompt: "Search models")
+            .navigationTitle("Choose the AI")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+        }
     }
 }

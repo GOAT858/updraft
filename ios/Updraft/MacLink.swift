@@ -64,6 +64,20 @@ struct Approval: Identifiable, Equatable {
     let allowAll: Bool
 }
 
+/// An AI and model the Mac can use, from its list.
+struct ModelChoice: Identifiable, Hashable {
+    var id: String { "\(engine)|\(model)" }
+    let engine: String
+    let model: String
+    let label: String
+    let group: String
+    let ready: Bool
+    let free: Bool
+    let worked: Bool?
+    let fix: String
+    let note: String
+}
+
 /// Where a paired Mac is: its Bonjour name, the last address that worked, and
 /// its Bluetooth identity once it has been reached that way.
 struct SavedMac: Codable, Equatable {
@@ -90,6 +104,8 @@ final class MacLink: ObservableObject {
     /// The AI doing the work, as the Mac names it: "Claude", "ChatGPT", "Gemini"…
     @Published var assistantName = "Claude"
     @Published var assistantModel = ""
+    @Published var modelChoices: [ModelChoice] = []
+    @Published var currentChoice = ""
 
     let isDemo: Bool
     private var transport: Transport?
@@ -339,6 +355,16 @@ final class MacLink: ObservableObject {
             if wantVideo { setVideo(true) }
         case "assistant":
             applyAssistant(m)
+        case "models":
+            let cur = m["current"] as? [String: Any] ?? [:]
+            currentChoice = "\(cur["engine"] as? String ?? "")|\(cur["model"] as? String ?? "")"
+            modelChoices = (m["options"] as? [[String: Any]] ?? []).map { o in
+                ModelChoice(
+                    engine: o["engine"] as? String ?? "", model: o["model"] as? String ?? "",
+                    label: o["label"] as? String ?? "", group: o["group"] as? String ?? "",
+                    ready: o["ready"] as? Bool ?? true, free: o["free"] as? Bool ?? false,
+                    worked: o["worked"] as? Bool, fix: o["fix"] as? String ?? "", note: o["note"] as? String ?? "")
+            }
         case "status":
             applyStatus(m)
         case "user":
@@ -403,6 +429,16 @@ final class MacLink: ObservableObject {
         lines = []
         if !isDemo { send(["type": "new"]) }
     }
+
+    /// Asks the Mac to switch to this AI and model.
+    func choose(_ c: ModelChoice) {
+        guard c.ready else { add(.error, c.fix); return }
+        if isDemo { assistantModel = c.label; return }
+        send(["type": "set-model", "engine": c.engine, "model": c.model])
+        add(.note, "Switched to \(c.label).")
+    }
+
+    func refreshModels() { if !isDemo { send(["type": "models"]) } }
 
     func answer(_ ok: Bool, allTask: Bool = false) {
         guard let a = approval else { return }

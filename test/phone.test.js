@@ -192,3 +192,23 @@ test('phones report how they are connected', async () => {
   assert.equal(server.listDevices().find((d) => d.online).via, 'bluetooth');
   a.ws.close();
 });
+
+test('a phone can ask for the model list and pick a model', async () => {
+  const b = phone();
+  await b.send({ type: 'hello', token: (await (async () => {
+    server.openPairing('112233');
+    const p = phone();
+    await p.send({ type: 'pair', code: '112233', device: 'Model iPhone' });
+    const t = (await p.next('paired')).token;
+    p.ws.close();
+    return t;
+  })()) });
+  await b.next('welcome');
+  const asked = new Promise((r) => server.once('models', () => r(true)));
+  const picked = new Promise((r) => server.once('set-model', (c) => r(c)));
+  await b.send({ type: 'models' });
+  await b.send({ type: 'set-model', engine: 'opencode', model: 'google/gemini-3-flash-preview' });
+  assert.equal(await asked, true);
+  assert.deepEqual(await picked, { engine: 'opencode', model: 'google/gemini-3-flash-preview' });
+  b.ws.close();
+});

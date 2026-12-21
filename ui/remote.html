@@ -26,7 +26,26 @@
     .dot.on { background: var(--good); }
     .who { flex: 1; min-width: 0; }
     .who .mac { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .who .ai { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .who .ai { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0; text-align: left; max-width: 100%; }
+    .who .ai::after { content: " ▾"; color: var(--accent); }
+
+    /* Choosing the AI. */
+    .models { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
+    .models .head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
+    .models .head h2 { flex: 1; margin: 0; font-size: 20px; }
+    .models .find { margin: 0 16px 8px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: inherit; font: inherit; outline: none; }
+    .models .list { flex: 1; overflow-y: auto; padding: 0 16px calc(20px + env(safe-area-inset-bottom)); }
+    .models .group { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); margin: 18px 4px 6px; }
+    .models .item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px; background: var(--card); margin-bottom: 6px; }
+    .models .item .t { flex: 1; min-width: 0; }
+    .models .item .t div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .models .item .sub { font-size: 13px; color: var(--dim); }
+    .models .item.off { opacity: 0.45; }
+    .models .item .tick { color: var(--accent); font-weight: 700; }
+    .models .tag { font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--dim); flex: none; }
+    .models .tag.ok { background: rgba(76,217,100,0.15); color: #7ee2a8; }
+    .models .tag.bad { background: rgba(255,90,79,0.15); color: #ffb0aa; }
+    .models .more { text-align: center; color: var(--dim); font-size: 14px; padding: 10px; }
     .icon-btn { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--card); }
     .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .banner { margin: 0 16px 8px; padding: 9px 12px; border-radius: 12px; background: rgba(255,181,71,0.12); color: #ffd59a; font-size: 14px; }
@@ -101,7 +120,7 @@
   <div id="app" hidden style="display:contents">
     <div class="top">
       <span class="dot" id="dot"></span>
-      <div class="who"><div class="mac" id="mac">Your Mac</div><div class="ai" id="ai"></div></div>
+      <div class="who"><div class="mac" id="mac">Your Mac</div><button class="ai" id="ai" aria-label="Choose the AI"></button></div>
       <button class="icon-btn" id="newChat" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
     </div>
     <div class="banner" id="banner" hidden></div>
@@ -126,6 +145,15 @@
       </form>
       <div class="hint">To talk, tap the mic on your keyboard.</div>
     </div>
+  </div>
+
+  <div class="models" id="models" hidden>
+    <div class="head">
+      <h2>Choose the AI</h2>
+      <button class="icon-btn" id="closeModels" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <input class="find" id="findModel" type="search" placeholder="Search models" autocomplete="off" />
+    <div class="list" id="modelList"></div>
   </div>
 
   <div class="sheet-bg" id="sheet" hidden>

@@ -236,6 +236,7 @@ ${ok ? `<p>Control this Mac from your iPhone and watch its screen live. Nothing 
     conn.send({ type: 'welcome', mac: this.macName, status: this.state, ...this.welcomeExtra?.() });
     if (this.pendingConfirm) conn.send({ type: 'confirm', ...this.pendingConfirm });
     this.emit('devices');
+    this.emit('authed', conn);
   }
 
   async _message(conn, m) {
@@ -249,7 +250,7 @@ ${ok ? `<p>Control this Mac from your iPhone and watch its screen live. Nothing 
       }
       if (m.type === 'pair') {
         const p = this.pairing;
-        if (!p || p.expiresAt < Date.now()) { conn.send({ type: 'pair-failed', text: 'Pairing is closed. On your Mac, open Updraft Settings → Phone and click Pair a phone.' }); return; }
+        if (!p || p.expiresAt < Date.now()) { conn.send({ type: 'pair-failed', text: 'Pairing is closed. On your Mac, click Updraft in the menu bar → Connect iPhone…' }); return; }
         const code = String(m.code || '').replace(/\D/g, '');
         if (code.length !== 6 || !crypto.timingSafeEqual(Buffer.from(code), Buffer.from(p.code))) {
           p.tries++;
@@ -291,6 +292,9 @@ ${ok ? `<p>Control this Mac from your iPhone and watch its screen live. Nothing 
         break;
       }
       case 'ping': conn.send({ type: 'pong' }); break;
+      // Pick which AI and model does the work, from the phone.
+      case 'set-model': this.emit('set-model', { engine: String(m.engine || ''), model: String(m.model || '') }, conn); break;
+      case 'models': this.emit('models', conn); break;
       default: break;
     }
   }

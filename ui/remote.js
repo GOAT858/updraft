@@ -11,6 +11,7 @@ let askId = null;
 let retryTimer = null;
 let everConnected = false;
 let ai = { name: 'Claude', model: '' };
+let choices = { current: null, options: [] };
 
 // ----- the conversation -----
 
@@ -45,7 +46,7 @@ function clearChat() {
 function setAI(a) {
   if (!a) return;
   ai = { name: a.name || 'AI', model: a.model || '' };
-  $('ai').textContent = ai.model ? `${ai.model}` : '';
+  $('ai').textContent = ai.model || ai.name;
   $('emptyTitle').textContent = `What should ${ai.name} do?`;
   $('askWho').textContent = `${ai.name} wants to`;
   setWorking(!$('stop').hidden, $('pillText').textContent);
@@ -139,6 +140,8 @@ function handle(m) {
       break;
     case 'pair-failed':
       history.replaceState(null, '', '/remote');
+      // An old link reopened in a browser that's already paired: just reconnect.
+      if (localStorage.getItem(TOKEN)) { ws.onclose = null; ws.close(); connect(); break; }
       showSetup(`${m.text} Then scan the new QR code.`);
       break;
     case 'unpaired':
@@ -156,6 +159,10 @@ function handle(m) {
       send({ type: 'video', on: true, maxWidth: Math.min(1280, Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 2))), quality: 0.6, fps: 6 });
       break;
     case 'assistant': setAI(m); break;
+    case 'models':
+      choices = { current: m.current, options: m.options || [] };
+      if (!$('models').hidden) renderModels();
+      break;
     case 'status':
       setWorking(m.state !== 'idle', m.text);
       break;
@@ -180,6 +187,74 @@ function handle(m) {
     default: break;
   }
 }
+
+// ----- choosing the AI -----
+
+function renderModels() {
+  const q = $('findModel').value.trim().toLowerCase();
+  const list = $('modelList');
+  list.innerHTML = '';
+  const cur = choices.current || {};
+  const matches = choices.options.filter((o) => !q || `${o.label} ${o.group} ${o.model}`.toLowerCase().includes(q));
+  if (!choices.options.length) {
+    list.innerHTML = '<div class="more">Loading the list from your Mac…</div>';
+    return;
+  }
+  let shown = 0, group = null;
+  for (const o of matches) {
+    if (shown >= 80) break;
+    if (o.group !== group) {
+      group = o.group;
+      const g = document.createElement('div');
+      g.className = 'group';
+      g.textContent = group;
+      list.appendChild(g);
+    }
+    const b = document.createElement('button');
+    b.className = `item${o.ready === false ? ' off' : ''}`;
+    const t = document.createElement('div');
+    t.className = 't';
+    const name = document.createElement('div');
+    name.textContent = o.label;
+    t.appendChild(name);
+    const subText = o.ready === false ? o.fix : o.note || '';
+    if (subText) { const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = subText; t.appendChild(sub); }
+    b.appendChild(t);
+    const tag = (text, cls = '') => { const x = document.createElement('span'); x.className = `tag ${cls}`; x.textContent = text; b.appendChild(x); };
+    if (o.free) tag('free');
+    if (o.worked === true) tag('worked', 'ok');
+    if (o.worked === false) tag('failed', 'bad');
+    if (o.engine === cur.engine && o.model === cur.model) { const x = document.createElement('span'); x.className = 'tick'; x.textContent = '✓'; b.appendChild(x); }
+    b.onclick = () => {
+      if (o.ready === false) { add('problem', o.fix); closeModels(); return; }
+      send({ type: 'set-model', engine: o.engine, model: o.model });
+      add('note', `Switched to ${o.label}.`);
+      closeModels();
+    };
+    list.appendChild(b);
+    shown++;
+  }
+  if (matches.length > shown) {
+    const more = document.createElement('div');
+    more.className = 'more';
+    more.textContent = `${matches.length - shown} more. Search to find them.`;
+    list.appendChild(more);
+  }
+  if (!matches.length) list.innerHTML = '<div class="more">No models match.</div>';
+}
+
+function openModels() {
+  $('findModel').value = '';
+  $('models').hidden = false;
+  renderModels();
+  send({ type: 'models' }); // a fresh list, in case sign-ins changed
+}
+
+function closeModels() { $('models').hidden = true; }
+
+$('ai').onclick = openModels;
+$('closeModels').onclick = closeModels;
+$('findModel').addEventListener('input', renderModels);
 
 // ----- doing things -----
 
