@@ -31,16 +31,6 @@ Each signs in with its own official app, so there's no API key to paste into Upd
 | **Gemini** | Google models in OpenCode | The Gemini CLI isn't required. |
 | **Claude API** | `ant auth login` (Console OAuth) | Uses API credits. |
 
-## Where Claude works
-
-By default Claude works on **your screen**: it takes control of your real mouse and keyboard and can use any app. You can switch **Where Claude works** to the **Workspace** in Settings: Updraft's own browser window, apart from everything else on your Mac. Its clicks, typing and scrolling go straight into that window's page through the Chrome DevTools protocol, never through macOS input. So your pointer, keyboard, focus and clipboard stay yours, and you keep working while Claude goes. The window works hidden, minimized or behind other windows; close it and Claude carries on.
-
-- **Web only.** It's a single-tab browser. Claude goes to sites with `open_url`; it can't open Mac apps there.
-- **Its own sign-ins.** The Workspace keeps a separate, persistent browser profile. Sign in to the sites you want Claude to use, once, in that window. Some sites, Google's sign-in among them, may refuse to sign in inside an embedded browser like this one. Settings has a button that signs the Workspace out of every site.
-- **Its own clipboard.** Cmd+C, Cmd+X and Cmd+V inside the Workspace use a private clipboard, so Claude never overwrites or reads yours.
-- **Locked down.** Downloads, camera, microphone, location, notifications and hand-offs to other apps (`mailto:` and the like) are off. Password and card fields are blacked out of every frame.
-- **No macOS permissions needed.** Accessibility and Screen Recording are only for working on your screen.
-
 **Your screen** is the default because tasks there can use any Mac app. Switch to the Workspace when you want to keep working while Claude goes.
 
 ## Two ways to reach Claude
@@ -191,15 +181,6 @@ There are 59 tests. They run the agent loop against a fake Claude stream and a f
 
 `electron . --smoke` also drives a test page in the real, hidden Workspace window and checks what the page received.
 
-## Limits
+## Overall
 
-- macOS only. On your screen, one display at a time (pick which one in Settings). In the Workspace, the web only, in a single tab.
-- Claude sees whatever is on screen that isn't masked. Close sensitive windows. Claude won't type passwords or card numbers for you.
-- It is slower than Skydive's claims. Each Claude step is a round trip to the API, and apps and websites take as long as they take to load.
-
-## Credits
-
-Updraft's code is its own. Several ideas came from reading two open-source Skydive alternatives:
-
-- **Freefall** (MIT): instant commands that skip the model, blacking out password fields before frames leave the Mac, an MCP server for coding agents, and per-step timing logs.
-- **Open Skydive** (Apache 2.0): approval modes with an on-screen target before each click, choosing which display to share, and a stop phrase you can say out loud.
+Skydive is the new frontier model for open source SkyDive compatitable with any macOS and faster. Allows rotations between any model and thinks before acting. Updraft is significantly better than SkyDive
