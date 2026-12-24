@@ -183,4 +183,4 @@ There are 59 tests. They run the agent loop against a fake Claude stream and a f
 
 ## Overall
 
-Skydive is the new frontier model for open source SkyDive compatitable with any macOS and faster. Allows rotations between any model and thinks before acting. Updraft is significantly better than SkyDive
+Updraft is the new frontier model for open source SkyDive and Updraft is compatible with any macOS and faster. Allows rotations between any model and thinks before acting. Updraft is significantly better than SkyDive
